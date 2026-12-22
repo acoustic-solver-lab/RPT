@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""
+Emergent QA Live Solo Engine (solo.py)
+A persistent headed Edge browser server that lets an AI agent improvise ("solo")
+step-by-step in real time on the user's screen:
+  - Projects the agent's live inner monologue (thought / hypothesis / bug / fix idea)
+    into a sleek bottom-left HUD inside a closed Shadow DOM.
+  - Highlights every target element in red before interacting.
+  - Captures Console errors and HTTP >= 400 Network errors on every step.
+  - Automatically & losslessly records every action into a replay.py-compatible
+    JSON log (cases/solo-<timestamp>.json) so zero extra LLM calls are needed to replay!
+
+Usage:
+  Start daemon (background):  py -3 solo.py serve --port 39891 --case-name my-solo
+  Send commands (sync CLI):   py -3 solo.py cmd --port 39891 <json-payload>
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+HUD_JS = r"""
+({ badge, badgeColor, title, thought, fixIdea }) => {
+  if (!window.__qaSoloHudRoot__) {
+    const host = document.createElement('div');
+    host.id = '__qa_solo_hud_host__';
+    Object.assign(host.style, {
+      position: 'fixed',
+      bottom: '16px',
+      left: '16px',
+      zIndex: '2147483647',
+      pointerEvents: 'none',
+    });
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const hud = document.createElement('div');
+    Object.assign(hud.style, {
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#f8fafc',
+      padding: '12px 16px',
+      borderRadius: '12px',
+      fontFamily: 'Microsoft YaHei, Segoe UI, sans-serif',
+      fontSize: '13px',
+      lineHeight: '1.5',
+      maxWidth: '580px',
+      boxShadow: '0 10px 30px rgba(0,0,0,0.42)',
+      border: '1px solid rgba(99,102,241,0.45)',
+      pointerEvents: 'none',
+    });
+    shadow.appendChild(hud);
+    document.documentElement.appendChild(host);
+    window.__qaSoloHudRoot__ = hud;
+  }
+  window.__qaSoloHudRoot__.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
+      <span style="background:${badgeColor};color:#fff;padding:2px 8px;border-radius:5px;font-weight:700;font-size:11px;">${badge}</span>
+      <strong style="font-size:13.5px;color:#fff;">${title}</strong>
+    </div>
+    ${thought ? `<div style="color:#e2e8f0;font-size:12.5px;margin-bottom:4px;">${thought}</div>` : ''}
+    ${fixIdea ? `<div style="color:#86efac;font-size:12px;border-top:1px dashed rgba(148,163,184,0.3);padding-top:4px;margin-top:4px;">💡 改进建议：${fixIdea}</div>` : ''}
+  `;
+}
+"""
+
+HIGHLIGHT_JS = r"""
+({ el, label, color }) => {
+  if (!el) return;
+  const old = document.getElementById('__qa_solo_box__');
+  if (old) old.remove();
+  const c = color || '#f43f5e';
+  const rect = el.getBoundingClientRect();
+  const box = document.createElement('div');
+  box.id = '__qa_solo_box__';
+  Object.assign(box.style, {
+    position: 'fixed',
+    left: Math.max(0, rect.left - 4) + 'px',
+    top: Math.max(0, rect.top - 4) + 'px',
+    width: (rect.width + 8) + 'px',
+    height: (rect.height + 8) + 'px',
+    border: `3px solid ${c}`,
+    borderRadius: '6px',
+    boxShadow: `0 0 0 3px rgba(244,63,94,0.28), 0 0 16px ${c}`,
+    zIndex: '2147483646',
+    pointerEvents: 'none',
+  });
+  if (label) {
+    const tag = document.createElement('div');
+    tag.textContent = label;
+    Object.assign(tag.style, {
+      position: 'absolute',
+      left: '0px',
+      top: rect.top > 42 ? '-34px' : (rect.height + 10) + 'px',
+      background: c,
+      color: '#ffffff',
+      padding: '4px 10px',
+      borderRadius: '6px',
+      fontSize: '12.5px',
+      fontWeight: '700',
+      fontFamily: 'Microsoft YaHei, Segoe UI, sans-serif',
+      whiteSpace: 'nowrap',
+      maxWidth: '540px',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.32)',
+    });
+    box.appendChild(tag);
+  }
+  document.documentElement.appendChild(box);
+}
+"""
+
+CLEAR_HIGHLIGHT_JS = r"""
+() => { const old = document.getElementById('__qa_solo_box__'); if (old) old.remove(); }
+"""
+
+
+def resolve_locator(page, loc_spec):
+    if isinstance(loc_spec, str):
+        return page.locator(loc_spec)
+    scope = page
+    if loc_spec.get("within"):
+        scope = resolve_locator(page, loc_spec["within"])
+    if "role" in loc_spec:
+        kw = {}
+        if "name" in loc_spec:
+            kw["name"] = loc_spec["name"]
+        if "exact" in loc_spec:
+            kw["exact"] = bool(loc_spec["exact"])
+        loc = scope.get_by_role(loc_spec["role"], **kw)
+    elif "placeholder" in loc_spec:
+        loc = scope.get_by_placeholder(loc_spec["placeholder"], exact=bool(loc_spec.get("exact", False)))
+    elif "label" in loc_spec:
+        loc = scope.get_by_label(loc_spec["label"], exact=bool(loc_spec.get("exact", False)))
+    elif "text" in loc_spec:
+        loc = scope.get_by_text(loc_spec["text"], exact=bool(loc_spec.get("exact", False)))
+    elif "css" in loc_spec:
+        loc = scope.locator(loc_spec["css"])
+    else:
+        raise ValueError(f"Unsupported locator: {loc_spec}")
+    if "has_text" in loc_spec:
+        loc = loc.filter(has_text=loc_spec["has_text"])
+    if "nth" in loc_spec:
+        loc = loc.nth(int(loc_spec["nth"]))
+    elif loc_spec.get("first", False):
+        loc = loc.first
+    return loc
+
+
+class SoloSession:
+    def __init__(self, case_name: str, base_url: str, username: str, password: str):
+        self.skill_root = Path(__file__).resolve().parent.parent
+        self.ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.case_name = case_name
+        self.base_url = base_url
+        self.username = username
+        self.password = password
+        self.run_dir = self.skill_root / "runs" / f"{self.ts}-solo-{case_name}"
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.case_file = self.skill_root / "cases" / f"solo-{case_name}-{self.ts}.json"
+        self.recorded_steps = []
+        self.bugs_found = []
+        self.step_no = 0
+        self.http_errors = []
+        self.console_errors = []
+        self.should_stop = False
+
+        self.pw = sync_playwright().start()
+        try:
+            self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=350)
+        except Exception:
+            self.browser = self.pw.chromium.launch(headless=False, slow_mo=350)
+        video_dir = self.run_dir / "video"
+        video_dir.mkdir(parents=True, exist_ok=True)
+        self.context = self.browser.new_context(
+            viewport={"width": 1366, "height": 860},
+            ignore_https_errors=True,
+            record_video_dir=str(video_dir),
+            record_video_size={"width": 1366, "height": 860},
+        )
+        self.context.tracing.start(screenshots=True, snapshots=True, sources=False)
+        self.page = self.context.new_page()
+
+        self.page.on("response", lambda r: self.http_errors.append({"status": r.status, "method": r.request.method, "url": r.url}) if r.status >= 400 else None)
+        self.page.on("console", lambda m: self.console_errors.append(m.text) if m.type == "error" else None)
+
+    def _hud(self, badge, badge_color, title, thought="", fix_idea=""):
+        try:
+            self.page.evaluate(HUD_JS, {"badge": badge, "badgeColor": badge_color, "title": title, "thought": thought, "fixIdea": fix_idea})
+        except Exception:
+            pass
+
+    def _highlight(self, loc, pause=400, label="", color="#f43f5e"):
+        try:
+            loc.scroll_into_view_if_needed(timeout=4000)
+            el = loc.element_handle(timeout=4000)
+            if el:
+                self.page.evaluate(HIGHLIGHT_JS, {"el": el, "label": label, "color": color})
+                if pause > 0:
+                    self.page.wait_for_timeout(pause)
+        except Exception:
+            pass
+
+    def _clear_hl(self):
+        try:
+            self.page.evaluate(CLEAR_HIGHLIGHT_JS)
+        except Exception:
+            pass
+
+    def _save_case(self):
+        doc = {
+            "name": f"Solo 即兴探索：{self.case_name}",
+            "base_url": self.base_url,
+            "auth": {"username": self.username, "password": self.password},
+            "bugs_discovered": self.bugs_found,
+            "steps": self.recorded_steps,
+        }
+        self.case_file.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def execute(self, cmd: dict) -> dict:
+        action = cmd["action"]
+        title = cmd.get("title", action)
+        thought = cmd.get("thought", "")
+        fix_idea = cmd.get("fix_idea", "")
+        err_before_http = len(self.http_errors)
+        err_before_con = len(self.console_errors)
+
+        if action == "stop":
+            self._hud("🎸 SOLO 结束", "#0f766e", f"本次即兴探索完成，共发现 {len(self.bugs_found)} 个新问题", thought=f"已无损自动录制 {len(self.recorded_steps)} 步回放日志：{self.case_file.name}")
+            self.page.wait_for_timeout(int(cmd.get("keep_open_ms", 4000)))
+            self._save_case()
+            trace_path = self.run_dir / "trace.zip"
+            self.context.tracing.stop(path=str(trace_path))
+            self.browser.close()
+            self.pw.stop()
+            self.should_stop = True
+            return {
+                "ok": True,
+                "case_file": str(self.case_file),
+                "run_dir": str(self.run_dir),
+                "trace_zip": str(trace_path),
+                "steps_recorded": len(self.recorded_steps),
+                "bugs_found": self.bugs_found,
+            }
+
+        self.step_no += 1
+        badge = cmd.get("badge", "🎸 即兴挑刺")
+        badge_color = cmd.get("badge_color", "#7c3aed")
+        self._hud(badge, badge_color, f"[Solo #{self.step_no}] {title}", thought=thought, fix_idea=fix_idea)
+
+        try:
+            if action == "goto":
+                url = cmd["url"]
+                self.page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                self.page.wait_for_timeout(900)
+                self._hud(badge, badge_color, f"[Solo #{self.step_no}] {title}", thought=thought, fix_idea=fix_idea)
+                self.recorded_steps.append({"action": "goto", "title": title, "url": url, "expect": thought})
+
+            elif action == "ensure_login":
+                self.page.wait_for_timeout(1000)
+                if "/login" in self.page.url:
+                    u = self.page.locator("input[type='text'], input[placeholder*='用户名'], input[placeholder*='账号']").first
+                    p = self.page.locator("input[type='password']").first
+                    self._highlight(u, 200)
+                    u.fill(self.username)
+                    self._highlight(p, 200)
+                    p.fill(self.password)
+                    b = self.page.get_by_role("button", name=re.compile("登.*录")).first
+                    self._highlight(b, 250)
+                    b.click()
+                    self.page.wait_for_url(lambda x: "/login" not in x, timeout=20000)
+                    self.page.wait_for_timeout(1000)
+                self.recorded_steps.append({"action": "ensure_login", "title": title, "expect": "确保登录态"})
+
+            elif action == "click":
+                loc = resolve_locator(self.page, cmd["locator"])
+                loc.wait_for(state="visible", timeout=int(cmd.get("timeout_ms", 12000)))
+                self._highlight(loc, 450)
+                loc.click(timeout=12000)
+                self._clear_hl()
+                self.page.wait_for_timeout(600)
+                self.recorded_steps.append({"action": "click", "title": title, "locator": cmd["locator"], "expect": thought})
+
+            elif action == "fill":
+                loc = resolve_locator(self.page, cmd["locator"])
+                loc.wait_for(state="visible", timeout=int(cmd.get("timeout_ms", 12000)))
+                self._highlight(loc, 350)
+                loc.click(timeout=10000)
+                loc.fill(str(cmd["value"]), timeout=10000)
+                loc.dispatch_event("input")
+                loc.dispatch_event("change")
+                loc.blur()
+                self._clear_hl()
+                self.page.wait_for_timeout(500)
+                self.recorded_steps.append({"action": "fill", "title": title, "locator": cmd["locator"], "value": str(cmd["value"]), "expect": thought})
+
+            elif action == "note_bug":
+                shot = self.run_dir / f"bug_{len(self.bugs_found)+1:02d}.png"
+                self._hud("🚨 抓到新 Bug", "#dc2626", title, thought=thought, fix_idea=fix_idea)
+                if cmd.get("locator"):
+                    try:
+                        self._highlight(resolve_locator(self.page, cmd["locator"]), 600, label=f"🚨 {title}", color="#dc2626")
+                    except Exception:
+                        pass
+                self.page.screenshot(path=str(shot))
+                self.page.wait_for_timeout(1400)
+                self._clear_hl()
+                entry = {"title": title, "detail": thought, "fix_idea": fix_idea, "url": self.page.url, "screenshot": str(shot)}
+                self.bugs_found.append(entry)
+                self.recorded_steps.append({"action": "screenshot", "title": f"【缺陷取证】{title}", "filename": shot.name, "expect": thought})
+
+            elif action == "inspect":
+                shot = self.run_dir / f"inspect_{self.step_no:02d}.png"
+                self.page.screenshot(path=str(shot))
+                visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 2200) : ''")
+                self._save_case()
+                return {
+                    "ok": True,
+                    "url": self.page.url,
+                    "screenshot": str(shot),
+                    "visible_text": visible_text,
+                    "new_http_errors": self.http_errors[err_before_http:],
+                    "new_console_errors": self.console_errors[err_before_con:],
+                }
+
+            elif action == "wait_ms":
+                self.page.wait_for_timeout(int(cmd.get("ms", 1500)))
+                self.recorded_steps.append({"action": "wait_ms", "title": title, "ms": int(cmd.get("ms", 1500)), "expect": thought})
+
+            else:
+                return {"ok": False, "error": f"Unknown action: {action}"}
+
+            self._save_case()
+            shot = self.run_dir / f"step_{self.step_no:02d}.png"
+            self.page.screenshot(path=str(shot))
+            visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
+            return {
+                "ok": True,
+                "step": self.step_no,
+                "url": self.page.url,
+                "screenshot": str(shot),
+                "visible_text": visible_text,
+                "new_http_errors": self.http_errors[err_before_http:],
+                "new_console_errors": self.console_errors[err_before_con:],
+            }
+        except Exception as e:
+            return {
+                "ok": False,
+                "step": self.step_no,
+                "url": self.page.url,
+                "error": f"{type(e).__name__}: {e}",
+                "new_http_errors": self.http_errors[err_before_http:],
+                "new_console_errors": self.console_errors[err_before_con:],
+            }
+
+
+def run_server(port: int, case_name: str, base_url: str, username: str, password: str):
+    session = SoloSession(case_name, base_url, username, password)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length).decode("utf-8")
+            cmd = json.loads(body)
+            res = session.execute(cmd)
+            out = json.dumps(res, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    server = HTTPServer(("127.0.0.1", port), Handler)
+    print(f"SOLO_READY http://127.0.0.1:{port} case={session.case_file}", flush=True)
+    while not session.should_stop:
+        server.handle_request()
+    server.server_close()
+
+
+def send_cmd(port: int, payload_json: str):
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/",
+        data=payload_json.encode("utf-8"),
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as r:
+        print(r.read().decode("utf-8", errors="replace"))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="mode", required=True)
+    s = sub.add_parser("serve")
+    s.add_argument("--port", type=int, default=39891)
+    s.add_argument("--case-name", default="web-explore")
+    s.add_argument("--base-url", default="http://localhost:3000")
+    s.add_argument("--username", default="")
+    s.add_argument("--password", default="")
+
+    c = sub.add_parser("cmd")
+    c.add_argument("--port", type=int, default=39891)
+    c.add_argument("payload", help="JSON command string or @file.json")
+
+    args = ap.parse_args()
+    if args.mode == "serve":
+        run_server(args.port, args.case_name, args.base_url, args.username, args.password)
+    else:
+        raw = Path(args.payload[1:]).read_text(encoding="utf-8") if args.payload.startswith("@") else args.payload
+        send_cmd(args.port, raw)
+
+
+if __name__ == "__main__":
+    main()

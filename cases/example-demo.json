@@ -1,0 +1,21 @@
+{
+  "name": "Example Demo Replay Case",
+  "base_url": "https://example.com",
+  "steps": [
+    {
+      "action": "goto",
+      "title": "Open Example Page",
+      "url": "https://example.com",
+      "expect": "Page loads with example notice"
+    },
+    {
+      "action": "highlight",
+      "title": "Check Example Notice",
+      "locator": { "css": "p", "first": true },
+      "expect": "Main notice paragraph is visible",
+      "source": "Example visual check",
+      "actual": "Notice paragraph rendered properly",
+      "fix_idea": "Replace with your own target app steps"
+    }
+  ]
+}
