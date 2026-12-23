@@ -176,18 +176,21 @@ class SoloSession:
         self.console_errors = []
         self.should_stop = False
 
+        vp_w = int(os.environ.get("RPT_VIEWPORT_WIDTH", "1920"))
+        vp_h = int(os.environ.get("RPT_VIEWPORT_HEIGHT", "1080"))
         self.pw = sync_playwright().start()
+        launch_args = [f"--window-size={vp_w},{vp_h}"]
         try:
-            self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=350)
+            self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=350, args=launch_args)
         except Exception:
-            self.browser = self.pw.chromium.launch(headless=False, slow_mo=350)
+            self.browser = self.pw.chromium.launch(headless=False, slow_mo=350, args=launch_args)
         video_dir = self.run_dir / "video"
         video_dir.mkdir(parents=True, exist_ok=True)
         self.context = self.browser.new_context(
-            viewport={"width": 1366, "height": 860},
+            viewport={"width": vp_w, "height": vp_h},
             ignore_https_errors=True,
             record_video_dir=str(video_dir),
-            record_video_size={"width": 1366, "height": 860},
+            record_video_size={"width": vp_w, "height": vp_h},
         )
         if self.enable_trace:
             self.context.tracing.start(screenshots=True, snapshots=True, sources=False)
