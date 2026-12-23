@@ -309,7 +309,9 @@ def run_case(case_path: Path, slow_ms: int, headless: bool, keep_open: float):
     print(f"Output: {out_dir}")
 
     with sync_playwright() as p:
-        launch_kwargs = {"headless": headless, "slow_mo": slow_ms if not headless else 0}
+        vp_w = int(os.environ.get("RPT_VIEWPORT_WIDTH", "1920"))
+        vp_h = int(os.environ.get("RPT_VIEWPORT_HEIGHT", "1080"))
+        launch_kwargs = {"headless": headless, "slow_mo": slow_ms if not headless else 0, "args": [f"--window-size={vp_w},{vp_h}"]}
         try:
             browser = p.chromium.launch(channel="msedge", **launch_kwargs)
         except Exception:
@@ -318,10 +320,10 @@ def run_case(case_path: Path, slow_ms: int, headless: bool, keep_open: float):
         video_dir = out_dir / "video"
         video_dir.mkdir(parents=True, exist_ok=True)
         context = browser.new_context(
-            viewport={"width": 1366, "height": 860},
+            viewport={"width": vp_w, "height": vp_h},
             ignore_https_errors=True,
             record_video_dir=str(video_dir),
-            record_video_size={"width": 1366, "height": 860},
+            record_video_size={"width": vp_w, "height": vp_h},
         )
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()
