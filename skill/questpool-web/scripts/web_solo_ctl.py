@@ -144,12 +144,23 @@ def cmd_notify_fixed(args):
 
 def cmd_verify(args):
     fixed_bool = str(args.fixed).strip().lower() in ("1", "true", "yes", "pass")
+    shot = (getattr(args, "screenshot", "") or "").strip()
+    v_url = (getattr(args, "url", "") or "").strip()
+    if fixed_bool:
+        if not shot or not Path(shot).is_file():
+            _print({
+                "ok": False,
+                "error": "⛔ 拒绝虚假验收：--fixed true 必须提供真实存在的验收后实拍截图（--screenshot <new.png>），严禁只登个录或只看 commit 就通过！",
+            })
+            sys.exit(2)
     qs = urllib.parse.urlencode({"id": args.bug_id})
     _print(_req(f"{DASHBOARD_BASE}/api/bugs/verify-result?{qs}", {
         "id": args.bug_id,
         "fixed": fixed_bool,
         "evidence": args.evidence,
         "remaining_issue": args.remaining,
+        "verify_screenshot": shot,
+        "verify_url": v_url,
     }))
 
 
@@ -209,6 +220,8 @@ def main():
     p.add_argument("--bug-id", required=True)
     p.add_argument("--fixed", required=True)
     p.add_argument("--evidence", required=True)
+    p.add_argument("--screenshot", default="", help="Required when --fixed true: path to post-fix PNG screenshot")
+    p.add_argument("--url", default="", help="Verified target page URL (must not stay on /login)")
     p.add_argument("--remaining", default="")
     p.set_defaults(func=cmd_verify)
 
