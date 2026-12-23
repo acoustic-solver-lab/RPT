@@ -963,7 +963,7 @@ HTML_PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>QuestPool · 企业级视觉实证 QA 控制台</title>
+<title>RPT · 视觉实证 QA 控制台</title>
 <style>
   :root {
     --bg: #f8fafc;
@@ -1017,7 +1017,7 @@ HTML_PAGE = r"""<!doctype html>
     border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   }
   .brand-mark {
-    width: 26px;
+    width: 30px;
     height: 26px;
     border-radius: 6px;
     background: #2563eb;
@@ -1026,8 +1026,8 @@ HTML_PAGE = r"""<!doctype html>
     align-items: center;
     justify-content: center;
     font-weight: 800;
-    font-size: 13px;
-    letter-spacing: -0.5px;
+    font-size: 11px;
+    letter-spacing: 0.2px;
   }
   .brand-name { font-weight: 700; font-size: 14px; color: #f8fafc; letter-spacing: 0.2px; }
   .brand-tag { font-size: 10.5px; color: #94a3b8; display: block; margin-top: -2px; }
@@ -1312,10 +1312,10 @@ HTML_PAGE = r"""<!doctype html>
   <!-- Left Sidebar -->
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark">QP</div>
+      <div class="brand-mark">RPT</div>
       <div>
-        <div class="brand-name">QuestPool QA</div>
-        <span class="brand-tag">Enterprise TestOps Console</span>
+        <div class="brand-name">RPT</div>
+        <span class="brand-tag">Replay Proof Test</span>
       </div>
     </div>
 

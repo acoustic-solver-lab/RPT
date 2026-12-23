@@ -1,8 +1,8 @@
-# RPT / QuestPool (Web) — 视觉实证型 AI QA 任务池
+# RPT — 视觉实证型 AI QA 控制台与闭环技能
 
 > **全程 MP4 录屏留证 · 冰蓝玻璃顶部 HUD · 原生视觉审图 · 独立盲测验货 · 假修一键打回**
 
-**RPT（Replay Proof Test / QuestPool Web）** 是一套面向 AI 编程代理（Harness，如 Antigravity、DeepSeek Harness、Claude Code、Codex）的**视觉实证 QA 闭环技能与企业级看板**。
+**RPT（Replay Proof Test）** 是一套面向 AI 编程代理（Harness，如 Antigravity、DeepSeek Harness、Claude Code、Codex）的**视觉实证 QA 闭环技能与企业级看板**。
 
 核心定位很清晰：**执行交给 Harness 跑 Skill，看板只做四件事——效能总览（KPI）、缺陷工单池（含实图 Excel 导出）、Web/终端录屏批次管理、0-Token 确定性回放。**
 
