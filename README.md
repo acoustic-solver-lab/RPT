@@ -13,8 +13,8 @@
 ### 第 1 步：安装依赖
 
 ```powershell
-git clone https://github.com/acoustic-solver-lab/questpool-web.git
-cd questpool-web
+git clone https://github.com/acoustic-solver-lab/RPT.git
+cd RPT
 pip install -r requirements.txt
 pip install openpyxl pillow imageio-ffmpeg
 playwright install chromium
