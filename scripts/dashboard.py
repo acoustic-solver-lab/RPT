@@ -1316,6 +1316,9 @@ HTML_PAGE = r"""<!doctype html>
   .prompt-box { background: #0f172a; color: #e2e8f0; border-radius: 6px; padding: 10px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
   .prompt-box button { background: #1e293b; color: #f8fafc; border-color: #334155; flex-shrink: 0; }
   .prompt-box button:hover { background: #334155; }
+  .run-bugs-box { margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; display: flex; flex-direction: column; gap: 8px; }
+  .run-bug-item { display: flex; gap: 12px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; }
+  .run-bug-item img { width: 120px; height: 74px; object-fit: cover; border-radius: 4px; border: 1px solid var(--border); flex-shrink: 0; cursor: zoom-in; background: #fff; }
   .pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; font-size: 12px; color: var(--muted); }
   .pager .btns { gap: 6px; }
   .pager button { padding: 4px 10px; font-size: 12px; }
@@ -2094,6 +2097,36 @@ document.addEventListener('click', () => {
   document.querySelectorAll('.export-pop.open').forEach(p => p.classList.remove('open'));
 });
 
+function filterIssuesByRun(runId) {
+  switchView('issues');
+  const inp = document.getElementById('bugSearch');
+  if (inp) inp.value = runId || '';
+  BUG_FILTER = 'ALL';
+  BUG_PAGE = 1;
+  document.querySelectorAll('#bugFilterPills .pill-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
+  renderBugs();
+}
+
+function getRunForBug(b) {
+  const runs = ALL_RUNS_CACHE || [];
+  if (b.run_id) {
+    const exact = runs.find(r => r.id === b.run_id);
+    if (exact) return exact;
+  }
+  const s = String(b.screenshot || b.screenshot_url || '');
+  return runs.find(r => r.id && s.includes(r.id)) || null;
+}
+
+function getBugsForRun(runId) {
+  if (!runId) return [];
+  return (ALL_BUGS_CACHE || []).filter(b =>
+    b.run_id === runId ||
+    String(b.screenshot || '').includes(runId) ||
+    String(b.screenshot_url || '').includes(runId) ||
+    String(b.log_path || '').includes(runId)
+  );
+}
+
 function renderBugs() {
   const bEl = document.getElementById('bugsList');
   if (!bEl) return;
@@ -2116,6 +2149,18 @@ function renderBugs() {
     const status = escHtml(b.status);
     const shotUrl = b.screenshot_url ? escHtml(b.screenshot_url) : '';
     const safeTitleJs = String(b.id + ' ' + b.title).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/</g, '&lt;');
+    const matchedRun = getRunForBug(b);
+    let vidBtn = '';
+    if (matchedRun && matchedRun.video) {
+      const mrid = escHtml(matchedRun.id);
+      const isTerm = matchedRun.target_type === 'terminal';
+      const vUrl = isTerm ? `/term-runtime/${escHtml(matchedRun.video)}` : `/runs/${mrid}/${escHtml(matchedRun.video)}`;
+      if ((matchedRun.video_ext || '').toLowerCase() === 'webp') {
+        vidBtn = `<button style="padding:4px 10px;font-size:12px;" onclick="openImgModal('${vUrl}', '${safeTitleJs} · 终端录屏')">看本批录屏</button>`;
+      } else {
+        vidBtn = `<button style="padding:4px 10px;font-size:12px;" onclick="openVideo('${vUrl}', '${safeTitleJs}', '${mrid}', '${escHtml(matchedRun.video_ext || 'mp4')}')">播放本批录屏</button>`;
+      }
+    }
     return `
     <div class="row">
       <div class="row-top">
@@ -2128,11 +2173,13 @@ function renderBugs() {
           <div class="kv-line">${actual}</div>
           <div class="meta">
             <span class="mono">${bid}</span>
+            ${matchedRun ? `<span class="mono">${escHtml(matchedRun.id)}</span>` : ''}
             <span>${escHtml(b.created_at || '')}</span>
           </div>
           <div class="btns" style="margin-top:4px;">
             <button class="primary" style="padding:4px 10px;font-size:12px;" onclick="dispatchFix('${bid}')">派发修复</button>
             <button style="padding:4px 10px;font-size:12px;" onclick="verifyBug('${bid}')">复测</button>
+            ${vidBtn}
             ${b.status==='FIXED' ? `<button class="danger" style="padding:4px 10px;font-size:12px;" onclick="rejectBug('${bid}')">打回</button>` : ''}
             <button class="danger" style="padding:4px 10px;font-size:12px;margin-left:auto;" onclick="deleteBug('${bid}')">删除</button>
           </div>
@@ -2205,6 +2252,25 @@ function renderRuns() {
     const basePrefix = isTerm ? '/term-runtime/' : `/runs/${rid}/`;
     const vidUrl = r.video ? (isTerm ? `/term-runtime/${escHtml(r.video)}` : `/runs/${rid}/${escHtml(r.video)}`) : '';
     const isWebp = (r.video_ext || '').toLowerCase() === 'webp';
+    const runBugs = getBugsForRun(r.id);
+    const runBugsHtml = runBugs.length ? `<div id="bugs_${rid}" class="run-bugs-box" style="display:none;">
+      ${runBugs.map(b => {
+        const bshot = b.screenshot_url ? escHtml(b.screenshot_url) : '';
+        const btitle = escHtml(b.title);
+        const safeT = String(b.id + ' ' + b.title).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/</g, '&lt;');
+        return `<div class="run-bug-item">
+          ${bshot ? `<img src="${bshot}" loading="lazy" onclick="openImgModal('${bshot}', '${safeT}')" title="点击放大查看工单实拍图" />` : ''}
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <strong style="font-size:12.5px;color:var(--text);">${btitle}</strong>
+              <span class="badge ${b.status==='FIXED'?'b-ok':'b-bug'}">${escHtml(b.status)}</span>
+            </div>
+            <div class="kv-line" style="margin-top:3px;">${escHtml((b.actual || '-').slice(0, 120))}</div>
+            <div class="meta" style="margin-top:4px;"><span class="mono">${escHtml(b.id)}</span><span>${escHtml(b.created_at || '')}</span></div>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>` : '';
     return `
     <div class="row">
       <div class="row-top">
@@ -2214,7 +2280,7 @@ function renderRuns() {
         </div>
         <div class="btns">
           <span class="badge ${isTerm?'b-ok':(r.target_type==='unity'?'b-unity':'b-info')}">${isTerm?'Terminal':(r.target_type==='unity'?'Unity':'Web')}</span>
-          ${r.run_bugs_count ? `<span class="badge b-bug">工单 ${r.run_bugs_count}</span>` : ''}
+          ${runBugs.length ? `<span class="badge b-bug" style="cursor:pointer;" onclick="togglePreview('${rid}','bugs')">关联工单 ${runBugs.length}</span>` : ''}
           ${r.fails ? `<span class="badge b-bug">异常 ${r.fails}</span>` : `<span class="badge b-ok">已完成</span>`}
         </div>
       </div>
@@ -2226,15 +2292,16 @@ function renderRuns() {
         ${vidUrl ? (isWebp
           ? `<button class="primary" onclick="openImgModal('${vidUrl}', '${rcase} · 终端动图录屏')">播放终端录屏</button><a href="${vidUrl}" download="${rid}.webp"><button>下载 WebP</button></a>`
           : `<button class="primary" onclick="openVideo('${vidUrl}', '${rcase}', '${rid}', '${escHtml(r.video_ext || 'mp4')}')">播放录屏</button><a href="/api/runs/download-video?run=${encodeURIComponent(r.id)}&fmt=mp4" download="${rid}.mp4"><button>下载 MP4</button></a><a href="/api/runs/download-video?run=${encodeURIComponent(r.id)}&fmt=mov" download="${rid}.mov"><button>MOV</button></a>`) : ''}
+        ${runBugs.length ? `<button class="trace" onclick="togglePreview('${rid}','bugs')">展开关联工单与截图 (${runBugs.length})</button><button onclick="filterIssuesByRun('${rid}')">在工单池查看</button>` : ''}
         ${r.term_log ? `<a href="/term-runtime/${escHtml(r.term_log)}" target="_blank"><button>完整日志</button></a>` : ''}
-        <a href="/api/bugs/export?fmt=xlsx&run=${encodeURIComponent(r.id)}" download="bugs_${rid}.xlsx"><button>本次工单 Excel(含图)${r.run_bugs_count ? ' (' + r.run_bugs_count + ')' : ''}</button></a>
+        <a href="/api/bugs/export?fmt=xlsx&run=${encodeURIComponent(r.id)}" download="bugs_${rid}.xlsx"><button>本次工单 Excel(含图)${runBugs.length ? ' (' + runBugs.length + ')' : ''}</button></a>
         <a href="/api/bugs/export?fmt=csv&run=${encodeURIComponent(r.id)}" download="bugs_${rid}.csv"><button>CSV</button></a>
         <a href="/api/bugs/export?fmt=json&run=${encodeURIComponent(r.id)}" download="bugs_${rid}.json"><button>JSON</button></a>
-        ${r.has_unity_trace ? `<a href="/unity-trace?run=${encodeURIComponent(r.id)}" target="_blank"><button class="trace">2D 雷达回放</button></a>` : ''}
         ${r.has_trace ? `<button class="trace" onclick="openTrace('${rid}')">Playwright 时间轴</button>` : ''}
-        ${r.shots.length ? `<button onclick="togglePreview('${rid}','gal')">诊断截图 (${r.shots.length})</button>` : ''}
+        ${r.shots.length ? `<button onclick="togglePreview('${rid}','gal')">全部截图 (${r.shots.length})</button>` : ''}
         ${r.bug_id ? `<button class="danger" onclick="rejectBug('${escHtml(r.bug_id)}')">误判打回</button>` : ''}
       </div>
+      ${runBugsHtml}
       ${r.shots.length ? `<div id="gal_${rid}" style="display:none;"><div class="gallery">${r.shots.map(s => `
         <a href="${basePrefix}${escHtml(s)}" target="_blank">
           <img src="${basePrefix}${escHtml(s)}" loading="lazy" />
