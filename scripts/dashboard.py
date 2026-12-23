@@ -1310,10 +1310,10 @@ HTML_PAGE = r"""<!doctype html>
 
     <div class="nav-group">
       <div class="nav-label">工作台</div>
-      <button class="nav-item active" id="navOverview" onclick="switchView('overview')">
+      <button class="nav-item active" id="navAnalytics" onclick="switchView('analytics')">
         <span class="nav-left">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          总览与探索
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          效能总览 (KPI)
         </span>
       </button>
       <button class="nav-item" id="navIssues" onclick="switchView('issues')">
@@ -1337,12 +1337,6 @@ HTML_PAGE = r"""<!doctype html>
         </span>
         <span class="nav-cnt" id="navCntCases">0</span>
       </button>
-      <button class="nav-item" id="navAnalytics" onclick="switchView('analytics')">
-        <span class="nav-left">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-          效能统计 (KPI)
-        </span>
-      </button>
     </div>
 
     <div class="sidebar-footer">
@@ -1359,10 +1353,7 @@ HTML_PAGE = r"""<!doctype html>
         <span class="topbar-sub">实机录屏取证 · 缺陷工单闭环 · 0-Token 确定性回归</span>
       </div>
       <div class="topbar-right">
-        <div class="mode-tabs">
-          <button id="tabWeb" class="active web-active" onclick="switchMode('web')">Web 浏览器</button>
-          <button id="tabTerm" onclick="switchMode('term')">终端托管</button>
-        </div>
+        <button class="primary" onclick="copyDshDesktopPrompt()">复制 Harness 领单指令</button>
         <a href="/api/bugs/export?fmt=xlsx" download="bugs_report.xlsx"><button>导出 Excel (含图)</button></a>
         <button onclick="refreshAll()">刷新数据</button>
       </div>
@@ -1429,99 +1420,8 @@ HTML_PAGE = r"""<!doctype html>
       </div>
 
       <div class="workspace-grid" id="workspaceGrid">
-        <!-- Left Column: Explorer + Cases + Jobs -->
+        <!-- Left Column: Cases + Jobs -->
         <section id="colLeft">
-          <!-- TERMINAL EXPLORATION PANEL (MINIMALIST) -->
-          <div id="panelTerm" class="card" style="display:none;">
-            <div class="card-head">
-              <h2 class="card-title">新建终端录屏任务</h2>
-              <span class="badge b-ok">Terminal</span>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:10px;">
-              <div class="btns">
-                <input id="tCaseName" class="inp" value="deploy-check" style="flex:1;" placeholder="任务名称，如 deploy-verify" />
-                <select id="tShell" style="width:130px;">
-                  <option value="powershell" selected>PowerShell</option>
-                  <option value="cmd">CMD</option>
-                  <option value="bash">Bash</option>
-                </select>
-              </div>
-              <input id="tCmd" class="inp" value="" placeholder="输入要执行的命令或 SSH 部署指令（全程无损录屏 + 旁路日志）" />
-              <div class="btns">
-                <button class="primary" onclick="runTermJob()">启动托管终端并录屏</button>
-                <button class="danger" onclick="stopJob()">停止</button>
-              </div>
-              <details class="adv-fold">
-                <summary>高级配置（工作目录 · 卡死告警阈值）</summary>
-                <div class="adv-fold-body">
-                  <div class="btns">
-                    <input id="tCwd" class="inp" value="" style="flex:1;" placeholder="工作目录 cwd（留空用当前目录）" />
-                    <input id="tStall" class="inp" value="60" style="width:120px;" placeholder="卡死告警秒数" title="无新输出超过该秒数自动抓拍红框告警" />
-                  </div>
-                </div>
-              </details>
-            </div>
-          </div>
-
-          <!-- WEB EXPLORATION PANEL (MINIMALIST) -->
-          <div id="panelWeb" class="card">
-            <div class="card-head">
-              <h2 class="card-title">新建探索任务</h2>
-              <span class="badge b-info">Web</span>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:10px;">
-              <div class="btns">
-                <input id="emUrl" class="inp" value="http://localhost:3000" style="flex:1;" placeholder="输入目标网址，如 https://train.stg.paratera.com/login" />
-                <select id="emPreset" onchange="applyPreset()" style="width:140px;">
-                  <option value="">常用站点...</option>
-                </select>
-              </div>
-              <input id="emGoal" class="inp" value="自由探索平台，排查边界校验、弹窗空白、排版错位与 F12 报错，不留脏数据" placeholder="本次探索目标（可选）" />
-              <div class="btns" style="justify-content:space-between;">
-                <div class="btns">
-                  <button class="primary" onclick="runEmergent(false)">开始探索并录屏</button>
-                  <button onclick="runEmergent(true)">后台静默运行</button>
-                  <button class="danger" onclick="stopJob()">停止</button>
-                </div>
-                <button onclick="savePreset()" style="font-size:12px;color:var(--muted);">保存站点</button>
-              </div>
-
-              <details class="adv-fold">
-                <summary>高级配置（账号密码 · 模型引擎 · 自动闭环）</summary>
-                <div class="adv-fold-body">
-                  <div class="btns">
-                    <input id="emUser" class="inp" value="" style="flex:1;" placeholder="登录账号（留空则手动登录）" />
-                    <input id="emPass" class="inp" type="password" value="" style="flex:1;" placeholder="登录密码（留空则手动登录）" />
-                  </div>
-                  <div class="btns">
-                    <select id="emEngine">
-                      <option value="browser-use" selected>browser-use 1.0</option>
-                      <option value="custom">自研引擎</option>
-                    </select>
-                    <select id="emModel">
-                      <option value="gpt-4o-mini" selected>gpt-4o-mini</option>
-                      <option value="deepseek-chat">deepseek-chat</option>
-                      <option value="claude-3-7-sonnet-latest">claude-3-7-sonnet-latest</option>
-                    </select>
-                    <select id="emBudget">
-                      <option value="steps:50" selected>50 步</option>
-                      <option value="steps:25">25 步</option>
-                      <option value="steps:12">12 步</option>
-                      <option value="time:5">5 分钟</option>
-                      <option value="time:10">10 分钟</option>
-                      <option value="time:30">30 分钟</option>
-                    </select>
-                    <label style="font-size:12px;display:flex;align-items:center;gap:4px;color:var(--text-sec);"><input type="checkbox" id="emVision" checked /> 视觉审图</label>
-                  </div>
-                  <label class="loop-box">
-                    <input type="checkbox" id="emAutoFix" />
-                    发现缺陷自动派发 Agent 修复并盲测复验（上限 3 轮）
-                  </label>
-                </div>
-              </details>
-            </div>
-          </div>
-
           <!-- 0-TOKEN REPLAY CASES (COMPACT) -->
           <div class="card" id="cardCases">
             <div class="card-head">
@@ -1670,23 +1570,21 @@ function setCasePage(p) { CASE_PAGE = Math.max(1, p); renderCases(); }
 
 function switchView(view) {
   CURRENT_VIEW = view;
-  ['navOverview','navIssues','navRuns','navCases','navAnalytics'].forEach(id => {
+  ['navAnalytics','navIssues','navRuns','navCases'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.remove('active');
   });
-  const map = { overview: 'navOverview', issues: 'navIssues', runs: 'navRuns', cases: 'navCases', analytics: 'navAnalytics' };
-  const titles = { overview: '工作台总览', issues: '缺陷工单池', runs: '录屏与测试批次', cases: '0-Token 回放用例库', analytics: 'QA 效能统计 (KPI)' };
+  const map = { analytics: 'navAnalytics', issues: 'navIssues', runs: 'navRuns', cases: 'navCases' };
+  const titles = { analytics: 'QA 效能总览 (KPI)', issues: '缺陷工单池', runs: '录屏与测试批次', cases: '0-Token 回放用例库' };
   const activeNav = document.getElementById(map[view]);
   if (activeNav) activeNav.classList.add('active');
-  document.getElementById('viewTitle').textContent = titles[view] || '工作台总览';
+  document.getElementById('viewTitle').textContent = titles[view] || 'QA 效能总览 (KPI)';
 
   const grid = document.getElementById('workspaceGrid');
   const anaView = document.getElementById('viewAnalytics');
   const kpiStrip = document.getElementById('kpiStrip');
   const colL = document.getElementById('colLeft');
   const colR = document.getElementById('colRight');
-  const panelWeb = document.getElementById('panelWeb');
-  const panelTerm = document.getElementById('panelTerm');
   const cardCases = document.getElementById('cardCases');
   const cardJobs = document.getElementById('cardJobs');
   const cardBugs = document.getElementById('cardBugs');
@@ -1694,7 +1592,7 @@ function switchView(view) {
 
   [colL, colR, cardCases, cardJobs, cardBugs, cardRuns, grid, kpiStrip].forEach(el => el && el.classList.remove('hidden-section'));
   if (anaView) anaView.classList.add('hidden-section');
-  grid.classList.remove('single-col');
+  grid.classList.add('single-col');
 
   if (view === 'analytics') {
     grid.classList.add('hidden-section');
@@ -1702,26 +1600,14 @@ function switchView(view) {
     if (anaView) anaView.classList.remove('hidden-section');
     renderAnalytics();
     return;
-  }
-
-  if (view === 'overview') {
-    panelWeb.style.display = CURRENT_MODE === 'web' ? 'block' : 'none';
-    if (panelTerm) panelTerm.style.display = CURRENT_MODE === 'term' ? 'block' : 'none';
-    cardCases.classList.add('hidden-section');
-    cardRuns.classList.add('hidden-section');
   } else if (view === 'issues') {
-    grid.classList.add('single-col');
     colL.classList.add('hidden-section');
     cardRuns.classList.add('hidden-section');
   } else if (view === 'runs') {
-    grid.classList.add('single-col');
     colL.classList.add('hidden-section');
     cardBugs.classList.add('hidden-section');
   } else if (view === 'cases') {
-    grid.classList.add('single-col');
     colR.classList.add('hidden-section');
-    panelWeb.style.display = 'none';
-    if (panelTerm) panelTerm.style.display = 'none';
   }
 }
 
@@ -2018,15 +1904,10 @@ async function copyDshDesktopPrompt() {
 async function dispatchFix(id) {
   const fixer = document.getElementById('fixerAgent').value;
   const repo_dir = document.getElementById('fixerRepo').value;
-  const model = document.getElementById('emModel').value;
   const res = await api('/api/bugs/dispatch', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({
-      id, fixer, repo_dir, model,
-      username: document.getElementById('emUser').value,
-      password: document.getElementById('emPass').value,
-    })
+    body: JSON.stringify({ id, fixer, repo_dir })
   });
   alert(res.message);
   refreshAll();
@@ -2034,17 +1915,10 @@ async function dispatchFix(id) {
 }
 
 async function verifyBug(id) {
-  const model = document.getElementById('emModel').value;
   const res = await api('/api/bugs/notify-fixed', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({
-      id,
-      summary: '人工触发自动复测',
-      model,
-      username: document.getElementById('emUser').value,
-      password: document.getElementById('emPass').value,
-    })
+    body: JSON.stringify({ id, summary: '人工触发自动复测' })
   });
   alert(res.message);
   refreshAll();
@@ -2465,10 +2339,8 @@ async function pollJob() {
   prevRunning = runningJobs.length;
 }
 
-renderPresets();
 restoreFixerCfg();
-switchMode(CURRENT_MODE);
-switchView('overview');
+switchView('analytics');
 refreshAll();
 setInterval(pollJob, 1500);
 </script>
