@@ -1,7 +1,7 @@
 ---
 name: rpt
 description: >-
-  RPT (Replay Proof Test / QuestPool) — 面向 Web 浏览器与托管终端的视觉实证 QA 闭环技能。
+  RPT (Replay Proof Test) — 默认面向 Web 浏览器的视觉实证 QA 闭环技能（仅在用户明确要求测终端/命令行/SSH/部署脚本时才切换托管终端模式）。
   支持让 Harness 直接调技能跑完「录屏取证 → 建单 → 修码 → 独立盲测验收/打回」全闭环，
   也支持只测不改导出带图 Excel/MP4，或让外部编码 Agent 从控制台领单修复并自动复测。
 ---
@@ -16,6 +16,11 @@ description: >-
 
 - `QUESTPOOL_WEB_ENGINE_DIR`：指向本仓库克隆目录（默认自动向上推导）。
 - `QUESTPOOL_TERM_DIR`：指向 `questpool-term` 技能目录（可选，用于接入终端托管记录）。
+
+## 模式路由规则（必须遵守）
+
+- **默认使用 Web 浏览器模式（`questpool-web`）**：未点名终端时，一律默认走 Web 浏览器引擎（`solo.py`）。
+- **仅在明确要求时使用托管终端模式（`questpool-term`）**：只有用户明确提到「终端」「托管终端」「命令行」「SSH」「部署脚本」时，才切换到 `questpool-term`。
 
 ## 实证铁律
 
