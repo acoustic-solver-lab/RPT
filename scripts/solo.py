@@ -158,13 +158,14 @@ def resolve_locator(page, loc_spec):
 
 
 class SoloSession:
-    def __init__(self, case_name: str, base_url: str, username: str, password: str):
+    def __init__(self, case_name: str, base_url: str, username: str, password: str, enable_trace: bool = False):
         self.skill_root = Path(__file__).resolve().parent.parent
         self.ts = datetime.now().strftime("%Y%m%d-%H%M%S")
         self.case_name = case_name
         self.base_url = base_url
         self.username = username
         self.password = password
+        self.enable_trace = enable_trace
         self.run_dir = self.skill_root / "runs" / f"{self.ts}-solo-{case_name}"
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.case_file = self.skill_root / "cases" / f"solo-{case_name}-{self.ts}.json"
@@ -188,7 +189,8 @@ class SoloSession:
             record_video_dir=str(video_dir),
             record_video_size={"width": 1366, "height": 860},
         )
-        self.context.tracing.start(screenshots=True, snapshots=True, sources=False)
+        if self.enable_trace:
+            self.context.tracing.start(screenshots=True, snapshots=True, sources=False)
         self.page = self.context.new_page()
 
         self.page.on("response", lambda r: self.http_errors.append({"status": r.status, "method": r.request.method, "url": r.url}) if r.status >= 400 else None)
@@ -237,18 +239,36 @@ class SoloSession:
 
         if action == "stop":
             self._hud("🎸 SOLO 结束", "#0f766e", f"本次即兴探索完成，共发现 {len(self.bugs_found)} 个新问题", thought=f"已无损自动录制 {len(self.recorded_steps)} 步回放日志：{self.case_file.name}")
-            self.page.wait_for_timeout(int(cmd.get("keep_open_ms", 4000)))
+            self.page.wait_for_timeout(int(cmd.get("keep_open_ms", 2000)))
             self._save_case()
             trace_path = self.run_dir / "trace.zip"
-            self.context.tracing.stop(path=str(trace_path))
+            if self.enable_trace:
+                self.context.tracing.stop(path=str(trace_path))
             self.browser.close()
             self.pw.stop()
             self.should_stop = True
+            # Auto-transcode WebM -> compact H.264 MP4 and remove raw WebM to save ~70% disk
+            try:
+                import subprocess, imageio_ffmpeg
+                vid_dir = self.run_dir / "video"
+                webms = list(vid_dir.glob("*.webm"))
+                if webms:
+                    src = webms[0]
+                    out = vid_dir / (src.stem + ".mp4")
+                    r = subprocess.run([
+                        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-i", str(src),
+                        "-c:v", "libx264", "-preset", "fast", "-crf", "24",
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(out),
+                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if r.returncode == 0 and out.exists() and out.stat().st_size > 10000:
+                        src.unlink(missing_ok=True)
+            except Exception:
+                pass
             return {
                 "ok": True,
                 "case_file": str(self.case_file),
                 "run_dir": str(self.run_dir),
-                "trace_zip": str(trace_path),
+                "trace_zip": str(trace_path) if self.enable_trace else "",
                 "steps_recorded": len(self.recorded_steps),
                 "bugs_found": self.bugs_found,
             }
@@ -366,7 +386,9 @@ class SoloSession:
 
             elif action == "eval":
                 res_val = self.page.evaluate(cmd["script"])
-                shot = self.run_dir / f"step_{self.step_no:02d}.png"
+                shot = self.run_dir / "latest.png"
+                if cmd.get("save_shot"):
+                    shot = self.run_dir / f"step_{self.step_no:02d}.png"
                 self.page.screenshot(path=str(shot))
                 return {
                     "ok": True,
@@ -382,7 +404,8 @@ class SoloSession:
                 return {"ok": False, "error": f"Unknown action: {action}"}
 
             self._save_case()
-            shot = self.run_dir / f"step_{self.step_no:02d}.png"
+            # Overwrite single latest.png on routine steps to prevent hundreds of redundant PNGs
+            shot = self.run_dir / (f"step_{self.step_no:02d}.png" if cmd.get("save_shot") else "latest.png")
             self.page.screenshot(path=str(shot))
             visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
             return {
@@ -405,8 +428,8 @@ class SoloSession:
             }
 
 
-def run_server(port: int, case_name: str, base_url: str, username: str, password: str):
-    session = SoloSession(case_name, base_url, username, password)
+def run_server(port: int, case_name: str, base_url: str, username: str, password: str, enable_trace: bool = False):
+    session = SoloSession(case_name, base_url, username, password, enable_trace=enable_trace)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -451,6 +474,7 @@ def main():
     s.add_argument("--base-url", default="http://localhost:3000")
     s.add_argument("--username", default="")
     s.add_argument("--password", default="")
+    s.add_argument("--trace", action="store_true", help="Record Playwright trace.zip (off by default to save disk)")
 
     c = sub.add_parser("cmd")
     c.add_argument("--port", type=int, default=39891)
@@ -458,7 +482,7 @@ def main():
 
     args = ap.parse_args()
     if args.mode == "serve":
-        run_server(args.port, args.case_name, args.base_url, args.username, args.password)
+        run_server(args.port, args.case_name, args.base_url, args.username, args.password, enable_trace=args.trace)
     else:
         raw = Path(args.payload[1:]).read_text(encoding="utf-8") if args.payload.startswith("@") else args.payload
         send_cmd(args.port, raw)

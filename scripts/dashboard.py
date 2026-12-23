@@ -1354,6 +1354,7 @@ HTML_PAGE = r"""<!doctype html>
       </div>
       <div class="topbar-right">
         <button class="primary" onclick="copyDshDesktopPrompt()">复制 Harness 领单指令</button>
+        <button id="storageBtn" onclick="runStorageCleanup()" title="保留所有工单截图与 MP4，自动清理超大 trace.zip、重复 WebM 和冗余过程截图">存储瘦身</button>
         <a href="/api/bugs/export?fmt=xlsx" download="bugs_report.xlsx"><button>导出 Excel (含图)</button></a>
         <button onclick="refreshAll()">刷新数据</button>
       </div>
@@ -2265,6 +2266,25 @@ function renderAnalytics() {
   }
 }
 
+async function refreshStorageBadge() {
+  try {
+    const s = await api('/api/storage');
+    const btn = document.getElementById('storageBtn');
+    if (btn) {
+      btn.textContent = s.reclaimable_mb > 10 ? `存储 ${s.total_mb}MB (可清 ${s.reclaimable_mb}MB)` : `存储 ${s.total_mb}MB`;
+      btn.style.borderColor = s.total_mb > 500 ? '#f87171' : '';
+      btn.style.color = s.total_mb > 500 ? '#dc2626' : '';
+    }
+  } catch {}
+}
+
+async function runStorageCleanup() {
+  if (!confirm('将保留所有缺陷工单截图与 MP4 录屏，自动清理超大 trace.zip、重复 WebM 与冗余过程截图。是否立即清理？')) return;
+  const res = await api('/api/storage/cleanup', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+  alert(`已释放 ${res.freed_mb} MB（删除 ${res.removed_files} 个冗余文件），当前占用 ${res.after.total_mb} MB。`);
+  refreshAll();
+}
+
 async function refreshAll() {
   const [cases, runs, bugs] = await Promise.all([api('/api/cases'), api('/api/runs'), api('/api/bugs')]);
   ALL_BUGS_CACHE = bugs || [];
@@ -2283,6 +2303,7 @@ async function refreshAll() {
   renderCases();
   renderRuns();
   if (CURRENT_VIEW === 'analytics') renderAnalytics();
+  refreshStorageBadge();
 }
 
 async function updateSlotCount() {
@@ -2500,6 +2521,93 @@ def _build_bugs_xlsx(items: list, host: str) -> bytes:
     return out_buf.getvalue()
 
 
+def _protected_screenshots() -> set[str]:
+    protected = set()
+    for b in load_all_bugs_merged():
+        s = str(b.get("screenshot", "")).strip()
+        if s:
+            try:
+                protected.add(str(Path(s).resolve()).lower())
+            except Exception:
+                pass
+    return protected
+
+
+def get_storage_stats() -> dict:
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    protected = _protected_screenshots()
+    total_b = trace_b = webm_dup_b = step_png_b = video_b = 0
+    runs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)
+    for d in runs:
+        has_mp4 = bool(list((d / "video").glob("*.mp4"))) if (d / "video").exists() else False
+        for f in d.rglob("*"):
+            if not f.is_file():
+                continue
+            sz = f.stat().st_size
+            total_b += sz
+            name_l = f.name.lower()
+            if name_l == "trace.zip":
+                trace_b += sz
+            elif f.suffix.lower() in (".mp4", ".webm", ".mov"):
+                video_b += sz
+                if f.suffix.lower() == ".webm" and has_mp4:
+                    webm_dup_b += sz
+            elif f.suffix.lower() == ".png" and name_l.startswith("step_") and str(f.resolve()).lower() not in protected:
+                step_png_b += sz
+    reclaim_b = trace_b + webm_dup_b + step_png_b
+    return {
+        "total_mb": round(total_b / 1048576, 1),
+        "trace_mb": round(trace_b / 1048576, 1),
+        "video_mb": round(video_b / 1048576, 1),
+        "reclaimable_mb": round(reclaim_b / 1048576, 1),
+        "runs_count": len(runs),
+    }
+
+
+def cleanup_storage(keep_runs: int = 8) -> dict:
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    protected = _protected_screenshots()
+    freed = 0
+    removed_files = 0
+    runs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)
+    for idx, d in enumerate(runs):
+        vid_dir = d / "video"
+        has_mp4 = bool(list(vid_dir.glob("*.mp4"))) if vid_dir.exists() else False
+        # 1. Remove bloated trace.zip (100-500 MB each)
+        tr = d / "trace.zip"
+        if tr.is_file():
+            freed += tr.stat().st_size
+            tr.unlink(missing_ok=True)
+            removed_files += 1
+        # 2. Remove redundant .webm if .mp4 already exists
+        if has_mp4 and vid_dir.exists():
+            for wm in vid_dir.glob("*.webm"):
+                freed += wm.stat().st_size
+                wm.unlink(missing_ok=True)
+                removed_files += 1
+        # 3. Remove routine step_*.png & latest.png not referenced by any bug ticket
+        for png in d.glob("*.png"):
+            nl = png.name.lower()
+            if (nl.startswith("step_") or nl == "latest.png") and str(png.resolve()).lower() not in protected:
+                freed += png.stat().st_size
+                png.unlink(missing_ok=True)
+                removed_files += 1
+        # 4. For old runs beyond keep_runs, remove videos too (keep protected bug screenshots)
+        if idx >= keep_runs and vid_dir.exists():
+            for vf in vid_dir.glob("*"):
+                if vf.is_file():
+                    freed += vf.stat().st_size
+                    vf.unlink(missing_ok=True)
+                    removed_files += 1
+    stats = get_storage_stats()
+    return {
+        "ok": True,
+        "freed_mb": round(freed / 1048576, 1),
+        "removed_files": removed_files,
+        "after": stats,
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
@@ -2584,6 +2692,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(list_cases())
         elif p == "/api/runs":
             self._json(list_runs())
+        elif p == "/api/storage":
+            self._json(get_storage_stats())
         elif p == "/api/runs/download-video":
             qs = urllib.parse.parse_qs(parsed.query)
             run_id = (qs.get("run") or [""])[0].strip()
@@ -2740,6 +2850,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/term/replay":
             ok, msg = start_term_replay(body.get("file", ""))
             self._json({"ok": ok, "message": msg})
+        elif self.path == "/api/storage/cleanup":
+            self._json(cleanup_storage(int(body.get("keep_runs", 8))))
         elif self.path == "/api/unity/slots":
             if body.get("max_slots"):
                 n = UNITY_POOL.set_max_slots(int(body["max_slots"]))
