@@ -39,4 +39,4 @@ description: >-
 - 写入缺陷工单：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" bug --title "..." --url "..." --expected "..." --actual "..." --fix-idea "..." --screenshot "<png>"`
 - 原子领单修复：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" claim --repo "<仓库路径>" --worker rpt-hunter`
 - 修完回调复测：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" notify-fixed --bug-id <ID> --summary "已完成修复并构建部署"`
-- 独立盲测裁决：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" verify --bug-id <ID> --fixed <true|false> --evidence "..." --remaining "..."`
+- 独立盲测裁决（硬门禁：通过必须传验收后新图与目标页 URL）：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" verify --bug-id <ID> --fixed <true|false> --screenshot "<new.png>" --url "<target_url>" --evidence "..." --remaining "..."`
