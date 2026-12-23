@@ -475,6 +475,27 @@ def load_all_bugs_merged():
     return merged
 
 
+def delete_bug_by_id(bug_id: str) -> tuple[bool, str]:
+    bid = (bug_id or "").strip()
+    if not bid:
+        return False, "缺少工单 ID"
+    items = load_bugs()
+    kept = [b for b in items if b.get("id") != bid]
+    if len(kept) < len(items):
+        save_bugs(kept)
+        return True, f"已删除工单 {bid}"
+    if TERM_BUGS_STORE.exists():
+        try:
+            titems = json.loads(TERM_BUGS_STORE.read_text(encoding="utf-8-sig"))
+            tkept = [b for b in titems if b.get("id") != bid]
+            if len(tkept) < len(titems):
+                TERM_BUGS_STORE.write_text(json.dumps(tkept, ensure_ascii=False, indent=2), encoding="utf-8")
+                return True, f"已删除终端工单 {bid}"
+        except Exception as e:
+            return False, f"删除终端工单失败: {e}"
+    return False, f"未找到工单 {bid}"
+
+
 def load_bugs():
     with BUGS_LOCK:
         if BUGS_STORE.exists():
@@ -2041,6 +2062,17 @@ async function verifyBug(id) {
   pollJob();
 }
 
+async function deleteBug(id) {
+  if (!confirm(`确定要永久删除工单 ${id} 吗？`)) return;
+  const res = await api('/api/bugs/delete', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ id })
+  });
+  if (!res.ok) alert(res.message);
+  refreshAll();
+}
+
 async function rejectBug(id) {
   const reason = window.prompt('请输入人工驳回原因（将打回 STILL_BROKEN 重新排队修复）：', '验收截图未体现真实修复（模型幻觉误判）');
   if (reason === null) return;
@@ -2102,6 +2134,7 @@ function renderBugs() {
             <button class="primary" style="padding:4px 10px;font-size:12px;" onclick="dispatchFix('${bid}')">派发修复</button>
             <button style="padding:4px 10px;font-size:12px;" onclick="verifyBug('${bid}')">复测</button>
             ${b.status==='FIXED' ? `<button class="danger" style="padding:4px 10px;font-size:12px;" onclick="rejectBug('${bid}')">打回</button>` : ''}
+            <button class="danger" style="padding:4px 10px;font-size:12px;margin-left:auto;" onclick="deleteBug('${bid}')">删除</button>
           </div>
         </div>
       </div>
@@ -2967,6 +3000,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": ok, "message": msg})
         elif self.path == "/api/storage/cleanup":
             self._json(cleanup_storage(int(body.get("keep_runs", 8))))
+        elif self.path == "/api/bugs/delete":
+            ok, msg = delete_bug_by_id(body.get("id", ""))
+            self._json({"ok": ok, "message": msg})
         elif self.path == "/api/unity/slots":
             if body.get("max_slots"):
                 n = UNITY_POOL.set_max_slots(int(body["max_slots"]))
