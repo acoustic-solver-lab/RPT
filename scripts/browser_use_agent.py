@@ -348,14 +348,19 @@ def prune_videos():
 
 async def pre_login(page, args) -> bool:
     await page.goto(args.start_url, wait_until="domcontentloaded", timeout=25000)
-    await page.wait_for_timeout(1200)
+    try:
+        await page.wait_for_load_state("networkidle", timeout=4000)
+    except Exception:
+        pass
+    await page.wait_for_timeout(1500)
     if "/login" in page.url:
         if args.username and args.password:
             try:
+                await page.locator("input[type='password']").first.wait_for(state="visible", timeout=6000)
                 await page.locator("input[type='text'], input[placeholder*='用户名'], input[placeholder*='账号']").first.fill(args.username)
                 await page.locator("input[type='password']").first.fill(args.password)
                 await page.get_by_role("button", name=re.compile("登.*录")).first.click()
-                await page.wait_for_url(lambda u: "/login" not in u, timeout=10000)
+                await page.wait_for_url(lambda u: "/login" not in u, timeout=12000)
             except Exception:
                 pass
         if "/login" in page.url and not args.headless:
@@ -795,6 +800,10 @@ async def run_verify(args):
             agent = Agent(task=task, llm=llm, browser=bu_browser, output_model_schema=VerifyResult, highlight_actions=True, judge=False)
             history = await agent.run(max_steps=15)
             raw = history.final_result()
+            steps_taken = len(getattr(history, "history", []) or [])
+            if not raw and steps_taken == 0:
+                print("VERIFY_ABORTED: browser-use 未能执行任何步骤（通常为上游模型 API 503/限流），保持 VERIFYING 状态，不误打回工单。", flush=True)
+                return
             fixed, evidence, remaining = False, str(raw or "未返回结论"), ""
             if raw:
                 try:
