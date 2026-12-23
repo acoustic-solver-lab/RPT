@@ -100,8 +100,16 @@ def cmd_bug(args):
         except Exception:
             bugs = []
     bug_id = f"BUG-{datetime.now().strftime('%m%d%H%M%S')}-1"
+    run_id = getattr(args, "run_id", "") or ""
+    if not run_id and args.screenshot:
+        parts = Path(args.screenshot).parts
+        if "runs" in parts:
+            idx = parts.index("runs")
+            if idx + 1 < len(parts):
+                run_id = parts[idx + 1]
     rec = {
         "id": bug_id,
+        "run_id": run_id,
         "target_type": "web",
         "title": args.title,
         "level": args.level,
@@ -176,6 +184,7 @@ def main():
     p.add_argument("--actual", required=True)
     p.add_argument("--fix-idea", required=True)
     p.add_argument("--screenshot", default="")
+    p.add_argument("--run-id", default="")
     p.set_defaults(func=cmd_bug)
 
     p = sub.add_parser("claim")

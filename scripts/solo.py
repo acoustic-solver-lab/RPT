@@ -34,24 +34,28 @@ HUD_JS = r"""
     host.id = '__qa_solo_hud_host__';
     Object.assign(host.style, {
       position: 'fixed',
-      bottom: '16px',
-      left: '16px',
+      top: '10px',
+      left: '50%',
+      transform: 'translateX(-50%)',
       zIndex: '2147483647',
       pointerEvents: 'none',
     });
     const shadow = host.attachShadow({ mode: 'closed' });
     const hud = document.createElement('div');
     Object.assign(hud.style, {
-      background: 'rgba(15, 23, 42, 0.94)',
-      color: '#f8fafc',
-      padding: '12px 16px',
-      borderRadius: '12px',
+      background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.42), rgba(2, 132, 199, 0.28))',
+      backdropFilter: 'blur(10px) saturate(160%)',
+      WebkitBackdropFilter: 'blur(10px) saturate(160%)',
+      color: '#ffffff',
+      padding: '10px 16px',
+      borderRadius: '14px',
       fontFamily: 'Microsoft YaHei, Segoe UI, sans-serif',
       fontSize: '13px',
       lineHeight: '1.5',
-      maxWidth: '580px',
-      boxShadow: '0 10px 30px rgba(0,0,0,0.42)',
-      border: '1px solid rgba(99,102,241,0.45)',
+      maxWidth: '640px',
+      textShadow: '0 1px 3px rgba(0, 0, 0, 0.72)',
+      boxShadow: '0 8px 26px rgba(14, 116, 144, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45)',
+      border: '1px solid rgba(125, 211, 252, 0.55)',
       pointerEvents: 'none',
     });
     shadow.appendChild(hud);
@@ -59,12 +63,12 @@ HUD_JS = r"""
     window.__qaSoloHudRoot__ = hud;
   }
   window.__qaSoloHudRoot__.innerHTML = `
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-      <span style="background:${badgeColor};color:#fff;padding:2px 8px;border-radius:5px;font-weight:700;font-size:11px;">${badge}</span>
-      <strong style="font-size:13.5px;color:#fff;">${title}</strong>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+      <span style="background:${badgeColor};color:#fff;padding:2px 8px;border-radius:6px;font-weight:700;font-size:11px;text-shadow:none;box-shadow:0 2px 6px rgba(0,0,0,0.2);">${badge}</span>
+      <strong style="font-size:13.5px;color:#ffffff;">${title}</strong>
     </div>
-    ${thought ? `<div style="color:#e2e8f0;font-size:12.5px;margin-bottom:4px;">${thought}</div>` : ''}
-    ${fixIdea ? `<div style="color:#86efac;font-size:12px;border-top:1px dashed rgba(148,163,184,0.3);padding-top:4px;margin-top:4px;">💡 改进建议：${fixIdea}</div>` : ''}
+    ${thought ? `<div style="color:#f0f9ff;font-size:12.5px;font-weight:500;margin-bottom:3px;">${thought}</div>` : ''}
+    ${fixIdea ? `<div style="color:#a7f3d0;font-size:12px;font-weight:500;border-top:1px dashed rgba(186,230,253,0.45);padding-top:4px;margin-top:4px;">💡 改进建议：${fixIdea}</div>` : ''}
   `;
 }
 """
@@ -314,6 +318,17 @@ class SoloSession:
                 entry = {"title": title, "detail": thought, "fix_idea": fix_idea, "url": self.page.url, "screenshot": str(shot)}
                 self.bugs_found.append(entry)
                 self.recorded_steps.append({"action": "screenshot", "title": f"【缺陷取证】{title}", "filename": shot.name, "expect": thought})
+                self._save_case()
+                visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
+                return {
+                    "ok": True,
+                    "step": self.step_no,
+                    "url": self.page.url,
+                    "screenshot": str(shot),
+                    "visible_text": visible_text,
+                    "new_http_errors": self.http_errors[err_before_http:],
+                    "new_console_errors": self.console_errors[err_before_con:],
+                }
 
             elif action == "inspect":
                 shot = self.run_dir / f"inspect_{self.step_no:02d}.png"
@@ -332,6 +347,36 @@ class SoloSession:
             elif action == "wait_ms":
                 self.page.wait_for_timeout(int(cmd.get("ms", 1500)))
                 self.recorded_steps.append({"action": "wait_ms", "title": title, "ms": int(cmd.get("ms", 1500)), "expect": thought})
+
+            elif action == "upload":
+                loc = resolve_locator(self.page, cmd["locator"])
+                loc.set_input_files(cmd["files"], timeout=int(cmd.get("timeout_ms", 12000)))
+                self.page.wait_for_timeout(600)
+                self.recorded_steps.append({"action": "upload", "title": title, "locator": cmd["locator"], "files": cmd["files"], "expect": thought})
+
+            elif action == "press":
+                key = cmd.get("key", "Enter")
+                if cmd.get("locator"):
+                    loc = resolve_locator(self.page, cmd["locator"])
+                    loc.press(key, timeout=10000)
+                else:
+                    self.page.keyboard.press(key)
+                self.page.wait_for_timeout(400)
+                self.recorded_steps.append({"action": "press", "title": title, "key": key, "expect": thought})
+
+            elif action == "eval":
+                res_val = self.page.evaluate(cmd["script"])
+                shot = self.run_dir / f"step_{self.step_no:02d}.png"
+                self.page.screenshot(path=str(shot))
+                return {
+                    "ok": True,
+                    "step": self.step_no,
+                    "url": self.page.url,
+                    "screenshot": str(shot),
+                    "eval_result": res_val,
+                    "new_http_errors": self.http_errors[err_before_http:],
+                    "new_console_errors": self.console_errors[err_before_con:],
+                }
 
             else:
                 return {"ok": False, "error": f"Unknown action: {action}"}

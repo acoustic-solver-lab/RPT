@@ -49,20 +49,23 @@ HUD_JS = r"""
   if (!window.__qaEmergentHud__) {
     const host = document.createElement('div');
     host.id = '__qa_emergent_hud_host__';
-    Object.assign(host.style, { position:'fixed', top:'8px', left:'50%', transform:'translateX(-50%)', zIndex:'2147483647', pointerEvents:'none' });
+    Object.assign(host.style, { position:'fixed', top:'10px', left:'50%', transform:'translateX(-50%)', zIndex:'2147483647', pointerEvents:'none' });
     const shadow = host.attachShadow({ mode: 'closed' });
     const hud = document.createElement('div');
     Object.assign(hud.style, {
-      background: 'rgba(15, 23, 42, 0.95)',
-      color: '#f8fafc',
-      padding: '12px 16px',
-      borderRadius: '12px',
+      background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.42), rgba(2, 132, 199, 0.28))',
+      backdropFilter: 'blur(10px) saturate(160%)',
+      WebkitBackdropFilter: 'blur(10px) saturate(160%)',
+      color: '#ffffff',
+      padding: '10px 16px',
+      borderRadius: '14px',
       fontFamily: 'Microsoft YaHei, Segoe UI, sans-serif',
       fontSize: '13px',
       lineHeight: '1.5',
       maxWidth: '640px',
-      boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
-      border: '1px solid rgba(139,92,246,0.55)',
+      textShadow: '0 1px 3px rgba(0, 0, 0, 0.72)',
+      boxShadow: '0 8px 26px rgba(14, 116, 144, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45)',
+      border: '1px solid rgba(125, 211, 252, 0.55)',
       pointerEvents: 'none',
     });
     shadow.appendChild(hud);
@@ -70,15 +73,15 @@ HUD_JS = r"""
     window.__qaEmergentHud__ = hud;
   }
   const rows = [];
-  if (thought) rows.push(`<div style="color:#e2e8f0;font-size:12.5px;margin-bottom:3px;">${thought}</div>`);
-  if (source) rows.push(`<div style="color:#93c5fd;font-size:12px;"><b>📌 判定依据：</b>${source}</div>`);
-  if (expected) rows.push(`<div style="color:#cbd5e1;font-size:12px;"><b>✅ 预期效果：</b>${expected}</div>`);
-  if (actual) rows.push(`<div style="color:#fca5a5;font-size:12px;"><b>❌ 实际现象：</b>${actual}</div>`);
-  if (fixIdea) rows.push(`<div style="color:#86efac;font-size:12px;"><b>💡 改进建议：</b>${fixIdea}</div>`);
+  if (thought) rows.push(`<div style="color:#f0f9ff;font-size:12.5px;font-weight:500;margin-bottom:3px;">${thought}</div>`);
+  if (source) rows.push(`<div style="color:#bae6fd;font-size:12px;"><b>📌 判定依据：</b>${source}</div>`);
+  if (expected) rows.push(`<div style="color:#f8fafc;font-size:12px;"><b>✅ 预期效果：</b>${expected}</div>`);
+  if (actual) rows.push(`<div style="color:#fecaca;font-size:12px;"><b>❌ 实际现象：</b>${actual}</div>`);
+  if (fixIdea) rows.push(`<div style="color:#a7f3d0;font-size:12px;"><b>💡 改进建议：</b>${fixIdea}</div>`);
   window.__qaEmergentHud__.innerHTML = `
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-      <span style="background:${badgeColor};color:#fff;padding:2px 8px;border-radius:5px;font-weight:700;font-size:11.5px;">${badge}</span>
-      <strong style="font-size:13.5px;color:#fff;">${title}</strong>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+      <span style="background:${badgeColor};color:#fff;padding:2px 8px;border-radius:6px;font-weight:700;font-size:11.5px;text-shadow:none;">${badge}</span>
+      <strong style="font-size:13.5px;color:#ffffff;">${title}</strong>
     </div>
     ${rows.join('')}
   `;
