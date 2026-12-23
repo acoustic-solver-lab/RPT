@@ -802,6 +802,22 @@ async def run_verify(args):
                     fixed, evidence, remaining = vr.fixed, vr.evidence, vr.remaining_issue
                 except Exception:
                     pass
+            # Anti-slacking hard guard inside browser-use verifier
+            final_url = ""
+            try:
+                final_url = page.url or ""
+            except Exception:
+                pass
+            orig_url_l = str(bug.get("url") or "").lower()
+            steps_taken = len(getattr(history, "history", []) or [])
+            if fixed:
+                if ("/login" in final_url.lower() or "/signin" in final_url.lower()) and "/login" not in orig_url_l:
+                    fixed = False
+                    remaining = f"⛔ 自动门禁拦截：复测结束时仍停留在登录页（{final_url}），未进入目标业务页（{bug.get('url','')}）。"
+                elif steps_taken < 2:
+                    fixed = False
+                    remaining = f"⛔ 自动门禁拦截：复测仅执行了 {steps_taken} 步，未真实操作验证目标功能。"
+            verify_shot_path = out_dir / "verify_result.png"
             try:
                 await page.evaluate(HUD_JS, {
                     "badge": f"{'✅ 验收通过' if fixed else '❌ 验收打回'} {bug['id']}",
@@ -811,14 +827,20 @@ async def run_verify(args):
                     "source": "", "expected": "", "actual": remaining[:180] if not fixed else "", "fixIdea": "", "dodgeBottom": False,
                 })
                 await page.wait_for_timeout(2200)
-                await page.screenshot(path=str(out_dir / "verify_result.png"))
+                await page.screenshot(path=str(verify_shot_path))
             except Exception:
                 pass
             print(f"VERDICT={'FIXED' if fixed else 'STILL_BROKEN'} | EVIDENCE={evidence}", flush=True)
             if args.callback_url:
                 req = urllib.request.Request(
                     args.callback_url,
-                    data=json.dumps({"fixed": fixed, "evidence": evidence, "remaining_issue": remaining}, ensure_ascii=False).encode("utf-8"),
+                    data=json.dumps({
+                        "fixed": fixed,
+                        "evidence": evidence,
+                        "remaining_issue": remaining,
+                        "verify_screenshot": str(verify_shot_path) if verify_shot_path.is_file() else "",
+                        "verify_url": final_url,
+                    }, ensure_ascii=False).encode("utf-8"),
                     headers={"Content-Type": "application/json; charset=utf-8"},
                     method="POST",
                 )
