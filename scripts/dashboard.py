@@ -979,12 +979,28 @@ def open_trace_viewer(run_id: str):
     return True, "已拉起 Playwright 可视化时间轴窗口"
 
 
+FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#1d4ed8"/>'
+    '</linearGradient></defs>'
+    '<rect width="64" height="64" rx="15" fill="url(#g)"/>'
+    '<path d="M46 32a14 14 0 1 1-4.1-9.9" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>'
+    '<polygon points="43,14 48,24 37,24" fill="#ffffff"/>'
+    '<polygon points="27,25 40,32 27,39" fill="#ffffff"/>'
+    '<circle cx="49" cy="49" r="7" fill="#22c55e" stroke="#1d4ed8" stroke-width="2.5"/>'
+    '</svg>'
+)
+
+
 HTML_PAGE = r"""<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>RPT · 视觉实证 QA 控制台</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="shortcut icon" href="/favicon.svg" />
 <style>
   :root {
     --bg: #f8fafc;
@@ -2890,6 +2906,14 @@ class Handler(BaseHTTPRequestHandler):
             raw = HTML_PAGE.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        elif p in ("/favicon.svg", "/favicon.ico"):
+            raw = FAVICON_SVG.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+            self.send_header("Cache-Control", "public, max-age=86400")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
