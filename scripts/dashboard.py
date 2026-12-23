@@ -1284,6 +1284,17 @@ HTML_PAGE = r"""<!doctype html>
   table.ent-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); background: #f8fafc; font-size: 12px; }
   table.ent-table td { padding: 9px 10px; border-bottom: 1px solid #f1f5f9; color: var(--text); }
   table.ent-table tr:hover td { background: #f8fafc; }
+  .flow-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; padding: 12px 14px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; }
+  .flow-node { background: #fff; border: 1px solid var(--border-strong); border-radius: 6px; padding: 7px 11px; font-size: 12px; line-height: 1.4; min-width: 124px; }
+  .flow-node strong { display: block; color: var(--text); font-size: 12.5px; }
+  .flow-node span { color: var(--muted); font-size: 11px; }
+  .flow-node.hi { border-color: #93c5fd; background: #eff6ff; }
+  .flow-node.ok { border-color: #86efac; background: #f0fdf4; }
+  .flow-node.warn { border-color: #fcd34d; background: #fffbeb; }
+  .flow-arrow { color: #94a3b8; font-weight: 700; font-size: 14px; user-select: none; }
+  .prompt-box { background: #0f172a; color: #e2e8f0; border-radius: 6px; padding: 10px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+  .prompt-box button { background: #1e293b; color: #f8fafc; border-color: #334155; flex-shrink: 0; }
+  .prompt-box button:hover { background: #334155; }
   .pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; font-size: 12px; color: var(--muted); }
   .pager .btns { gap: 6px; }
   .pager button { padding: 4px 10px; font-size: 12px; }
@@ -1337,6 +1348,12 @@ HTML_PAGE = r"""<!doctype html>
         </span>
         <span class="nav-cnt" id="navCntCases">0</span>
       </button>
+      <button class="nav-item" id="navGuide" onclick="switchView('guide')">
+        <span class="nav-left">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          快速开始
+        </span>
+      </button>
     </div>
 
     <div class="sidebar-footer">
@@ -1382,6 +1399,91 @@ HTML_PAGE = r"""<!doctype html>
           <div class="kpi-label">0-Token 回放用例</div>
           <div class="kpi-val" id="kpiCases">0</div>
           <div class="kpi-sub">确定性回归脚本，零模型消耗</div>
+        </div>
+      </div>
+
+      <!-- QUICK START GUIDE VIEW -->
+      <div id="viewGuide" class="hidden-section">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">方式一：单兵全自动闭环（让 Harness 直接调 rpt 技能跑完整个循环）</h2>
+              <div class="card-desc">适合单项目自测自修：给 Harness 发一句话，自动完成探索录屏、建单、修码、独立盲测验货，直到全部通过</div>
+            </div>
+            <span class="badge b-info">推荐 · 全自动</span>
+          </div>
+          <div class="flow-strip">
+            <div class="flow-node hi"><strong>1. 发一句话</strong><span>调用 rpt 技能</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node"><strong>2. Scout 斥候</strong><span>MP4 录屏 + F12 建单</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node"><strong>3. Hunter 猎人</strong><span>看实拍图修码构建</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node warn"><strong>4. Inquisitor 裁判官</strong><span>独立盲测 · 假修打回</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node ok"><strong>5. FIXED 核销</strong><span>最多 3 轮防震荡</span></div>
+          </div>
+          <div class="prompt-box">
+            <span id="promptMode1">用 rpt 对 http://localhost:3000 跑一轮深度测试，发现真缺陷直接建单、在当前仓库修复并独立盲测验收。</span>
+            <button onclick="copyTextById('promptMode1')">复制指令</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">方式二：分工流水线（测试入池，另一批 Harness 上看板领单修复）</h2>
+              <div class="card-desc">适合测试与研发分离、或多编码 Agent 并发修 Bug：测试先扫完入池，研发 Agent 循环抢单并触发自动复测</div>
+            </div>
+            <span class="badge b-ok">并发领单</span>
+          </div>
+          <div class="flow-strip">
+            <div class="flow-node hi"><strong>1. 测试侧跑 rpt</strong><span>录屏取证并写入工单池</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node"><strong>2. 原子领单</strong><span>GET /api/bugs/next</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node"><strong>3. 改码部署</strong><span>DSH / Claude / Codex</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node warn"><strong>4. 回调复测</strong><span>POST /notify-fixed</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node ok"><strong>5. 核销 / 打回</strong><span>未过自动退回队列</span></div>
+          </div>
+          <div class="btns" style="margin-top:10px;">
+            <button class="primary" onclick="copyDshDesktopPrompt()">一键复制 Harness 领单指令</button>
+            <button onclick="switchView('issues')">前往缺陷工单池</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">方式三：只测不改 · 一键交付验收包（Stage / 客户环境验收）</h2>
+              <div class="card-desc">不能改被测平台代码时，跑完验收文档直接导出带真实截图的 Excel、MP4 录屏和 0-Token 回归脚本交差</div>
+            </div>
+            <span class="badge b-warn">只测不改</span>
+          </div>
+          <div class="flow-strip">
+            <div class="flow-node hi"><strong>1. 丢给 Harness 文档</strong><span>按 PDF/用例用 rpt 实测</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node"><strong>2. 自动留证</strong><span>冰蓝 HUD + 红框截图 + MP4</span></div>
+            <span class="flow-arrow">→</span>
+            <div class="flow-node ok"><strong>3. 一键导出交差</strong><span>Excel(嵌图) + MP4 + 0-Token</span></div>
+          </div>
+          <div class="btns" style="margin-top:10px;">
+            <button class="primary" onclick="switchView('runs')">前往录屏与批次导出</button>
+            <a href="/api/bugs/export?fmt=xlsx" download="bugs_report.xlsx"><button>直接下载全部工单 Excel(含图)</button></a>
+          </div>
+        </div>
+
+        <div class="ana-grid">
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-head"><h2 class="card-title">终端托管（SSH / 部署脚本）同样适用</h2></div>
+            <div class="kv-line">直接对 Harness 说：<b>「用 rpt 托管终端跑一下我的部署脚本，全程录屏并抓报错/卡死」</b>。终端录屏（WebP）、完整 stdout/stderr 日志与 0-Token 回放会自动汇总到本控制台。</div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-head"><h2 class="card-title">防爆盘与人工兜底机制</h2></div>
+            <div class="kv-line">默认关闭超大 <code>trace.zip</code>、结束自动转 H.264 MP4 并删原始 WebM；顶部 <b>「存储瘦身」</b> 可随时一键清理冗余文件（自动保护所有工单截图与 MP4）。若发现 AI 假修，工单卡片支持一键 <b>「打回」</b>。</div>
+          </div>
         </div>
       </div>
 
@@ -1569,20 +1671,27 @@ function setBugPageSize(sz) { BUG_PAGE_SIZE = Number(sz) || 4; BUG_PAGE = 1; ren
 function setRunPage(p) { RUN_PAGE = Math.max(1, p); renderRuns(); }
 function setCasePage(p) { CASE_PAGE = Math.max(1, p); renderCases(); }
 
+function copyTextById(id) {
+  const txt = (document.getElementById(id)?.textContent || '').trim();
+  if (!txt) return;
+  navigator.clipboard.writeText(txt).then(() => alert('已复制，直接粘贴给 Harness 即可开跑！')).catch(() => window.prompt('请手动复制：', txt));
+}
+
 function switchView(view) {
   CURRENT_VIEW = view;
-  ['navAnalytics','navIssues','navRuns','navCases'].forEach(id => {
+  ['navAnalytics','navIssues','navRuns','navCases','navGuide'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.remove('active');
   });
-  const map = { analytics: 'navAnalytics', issues: 'navIssues', runs: 'navRuns', cases: 'navCases' };
-  const titles = { analytics: 'QA 效能总览 (KPI)', issues: '缺陷工单池', runs: '录屏与测试批次', cases: '0-Token 回放用例库' };
+  const map = { analytics: 'navAnalytics', issues: 'navIssues', runs: 'navRuns', cases: 'navCases', guide: 'navGuide' };
+  const titles = { analytics: 'QA 效能总览 (KPI)', issues: '缺陷工单池', runs: '录屏与测试批次', cases: '0-Token 回放用例库', guide: '快速开始与使用流程' };
   const activeNav = document.getElementById(map[view]);
   if (activeNav) activeNav.classList.add('active');
   document.getElementById('viewTitle').textContent = titles[view] || 'QA 效能总览 (KPI)';
 
   const grid = document.getElementById('workspaceGrid');
   const anaView = document.getElementById('viewAnalytics');
+  const guideView = document.getElementById('viewGuide');
   const kpiStrip = document.getElementById('kpiStrip');
   const colL = document.getElementById('colLeft');
   const colR = document.getElementById('colRight');
@@ -1593,6 +1702,7 @@ function switchView(view) {
 
   [colL, colR, cardCases, cardJobs, cardBugs, cardRuns, grid, kpiStrip].forEach(el => el && el.classList.remove('hidden-section'));
   if (anaView) anaView.classList.add('hidden-section');
+  if (guideView) guideView.classList.add('hidden-section');
   grid.classList.add('single-col');
 
   if (view === 'analytics') {
@@ -1600,6 +1710,11 @@ function switchView(view) {
     kpiStrip.classList.add('hidden-section');
     if (anaView) anaView.classList.remove('hidden-section');
     renderAnalytics();
+    return;
+  } else if (view === 'guide') {
+    grid.classList.add('hidden-section');
+    kpiStrip.classList.add('hidden-section');
+    if (guideView) guideView.classList.remove('hidden-section');
     return;
   } else if (view === 'issues') {
     colL.classList.add('hidden-section');
