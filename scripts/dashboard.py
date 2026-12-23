@@ -60,6 +60,7 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 CASES_DIR = SKILL_ROOT / "cases"
 RUNS_DIR = SKILL_ROOT / "runs"
 REPLAY_PY = SKILL_ROOT / "scripts" / "replay.py"
+GUIDE_PY = SKILL_ROOT / "scripts" / "guide.py"
 EMERGENT_PY = SKILL_ROOT / "scripts" / "emergent_agent.py"
 BROWSER_USE_PY = SKILL_ROOT / "scripts" / "browser_use_agent.py"
 UNITY_AGENT_PY = SKILL_ROOT / "scripts" / "unity_agent.py"
@@ -1051,6 +1052,17 @@ def stop_active_job(job_id: str = ""):
             j["running"] = False
             j["logs"].append("=== 用户手动停止 ===")
     return True, f"已停止 {len(targets)} 个任务"
+
+
+def start_guide(case_file: str):
+    p = CASES_DIR / Path(case_file).name
+    if not p.exists():
+        return False, f"找不到用例文件: {case_file}"
+    if not GUIDE_PY.exists():
+        return False, "当前环境未安装 guide.py"
+    cmd = [sys.executable, str(GUIDE_PY), "--case", str(p)]
+    ok, msg, _ = _spawn_job(f"人工测试向导 {p.name}", cmd, kind="browser")
+    return ok, msg
 
 
 def open_trace_viewer(run_id: str):
@@ -2076,6 +2088,16 @@ async function runCase(file, headless) {
   pollJob();
 }
 
+async function runGuide(file) {
+  const res = await api('/api/guide', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ file })
+  });
+  if (!res.ok) alert(res.message);
+  pollJob();
+}
+
 async function openTrace(id) {
   const res = await api('/api/trace', {
     method: 'POST',
@@ -2338,7 +2360,7 @@ function renderCases() {
       <div class="btns" style="flex-shrink:0;">
         ${isTerm
           ? `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runTermCase('${escHtml(c.file)}')">回放</button>`
-          : `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', false)">回放</button><button style="padding:4px 9px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', true)">静默</button>`}
+          : `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', false)">回放</button><button style="padding:4px 9px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="打开可见浏览器，一步步高亮带教人工测试，支持下一步/替我执行/现场标记异常建单">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', true)">静默</button>`}
       </div>
     </div>`;
   }).join('') : '<div class="meta">暂无用例</div>';
@@ -3156,6 +3178,9 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
         if self.path == "/api/run":
             ok, msg = start_replay(body.get("file", ""), int(body.get("slow", 600)), bool(body.get("headless", False)), body.get("exe", ""))
+            self._json({"ok": ok, "message": msg})
+        elif self.path == "/api/guide":
+            ok, msg = start_guide(body.get("file", ""))
             self._json({"ok": ok, "message": msg})
         elif self.path == "/api/emergent":
             ok, msg = start_emergent(
