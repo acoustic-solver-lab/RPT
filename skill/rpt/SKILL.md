@@ -38,5 +38,5 @@ description: >-
 - Scout 录屏：`py -3 "<ENGINE_DIR>\scripts\solo.py" serve --port 39895 --case-name my-test --base-url "https://..."`
 - 写入缺陷工单：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" bug --title "..." --url "..." --expected "..." --actual "..." --fix-idea "..." --screenshot "<png>"`
 - 原子领单修复：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" claim --repo "<仓库路径>" --worker rpt-hunter`
-- 修完回调复测：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" notify-fixed --bug-id <ID> --summary "已完成修复并构建部署"`
+- 修完回调交接为 `VERIFYING`（分工模式下研发只调此接口等独立 QA 轮询复测，严禁自批通过）：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" notify-fixed --bug-id <ID> --summary "已完成修复并构建部署"`
 - 独立盲测裁决（硬门禁：通过必须传验收后新图与目标页 URL）：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" verify --bug-id <ID> --fixed <true|false> --screenshot "<new.png>" --url "<target_url>" --evidence "..." --remaining "..."`
