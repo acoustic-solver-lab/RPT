@@ -8,6 +8,7 @@ Usage:
   py -3 web_solo_ctl.py cmd --port 39891 --json '{"action":"goto","url":"https://example.com"}'
   py -3 web_solo_ctl.py bug --title "..." --url "..." --expected "..." --actual "..." --fix-idea "..." --screenshot "..."
   py -3 web_solo_ctl.py claim --repo PATH [--worker questpool-web-hunter]
+  py -3 web_solo_ctl.py notify-fixed --bug-id BUG-xxx --summary "..."
   py -3 web_solo_ctl.py verify --bug-id BUG-xxx --fixed true --evidence "..."
   py -3 web_solo_ctl.py reject --bug-id BUG-xxx --reason "..."
   py -3 web_solo_ctl.py dismiss --bug-id BUG-xxx --status DUPLICATE --reason "..."
@@ -134,6 +135,13 @@ def cmd_claim(args):
     _print(_req(f"{DASHBOARD_BASE}/api/bugs/next?{qs}", timeout=10.0))
 
 
+def cmd_notify_fixed(args):
+    _print(_req(f"{DASHBOARD_BASE}/api/bugs/notify-fixed", {
+        "id": args.bug_id,
+        "summary": args.summary,
+    }, timeout=20.0))
+
+
 def cmd_verify(args):
     fixed_bool = str(args.fixed).strip().lower() in ("1", "true", "yes", "pass")
     qs = urllib.parse.urlencode({"id": args.bug_id})
@@ -191,6 +199,11 @@ def main():
     p.add_argument("--repo", default=DEFAULT_REPO)
     p.add_argument("--worker", default="questpool-web-hunter")
     p.set_defaults(func=cmd_claim)
+
+    p = sub.add_parser("notify-fixed")
+    p.add_argument("--bug-id", required=True)
+    p.add_argument("--summary", default="已完成修复并构建部署")
+    p.set_defaults(func=cmd_notify_fixed)
 
     p = sub.add_parser("verify")
     p.add_argument("--bug-id", required=True)
