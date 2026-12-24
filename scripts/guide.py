@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
@@ -485,38 +486,47 @@ def run_guide(case_path: Path, headless_test: bool = False):
                 except Exception:
                     pass
 
-        def auto_execute_current():
+        def auto_execute_current() -> bool:
             step = steps[state["index"]]
             if _is_delete_step(step):
                 state["notice"] = "⚠️ 高危删除步骤禁止自动执行，请人工核对目标并确认无误后再手动操作！"
-                return
+                return False
             act = str(step.get("action") or "").lower()
             if act == "ensure_login" or "/login" in (page.url or "").lower():
                 state["login_auto_fails"] = state.get("login_auto_fails", 0)
                 if state["login_auto_fails"] >= 2:
                     state["notice"] = "🔑 密码多次错误，已停止自动登录（防锁号），请直接手动输入账号密码登录后点「下一步」"
-                    return
+                    return False
                 try:
                     body_txt = page.evaluate("() => document.body ? document.body.innerText.slice(0, 600) : ''")
                     if re.search(r"密码错误|账号或密码|登录失败|验证码|锁定|invalid|incorrect", body_txt, re.I):
                         state["login_auto_fails"] += 1
                         state["notice"] = "🔑 检测到密码错误/验证码提示，已转为人工手动登录（防锁号），请手动登录后点「下一步」"
-                        return
+                        return False
                 except Exception:
                     pass
             try:
                 if act == "goto" and step.get("url"):
+                    target_u = step["url"].rstrip("/")
+                    cur_u = (page.url or "").rstrip("/")
+                    same_host = urllib.parse.urlparse(target_u).netloc == urllib.parse.urlparse(cur_u).netloc
+                    if cur_u == target_u or (same_host and "/login" in cur_u.lower() and state["index"] == 0):
+                        state["notice"] = "已在目标页面，自动进入下一步"
+                        return True
                     page.goto(step["url"], wait_until="domcontentloaded", timeout=20000)
                     page.wait_for_timeout(800)
-                    state["notice"] = "已自动跳转到目标页面，请核对后点「下一步」"
+                    state["notice"] = "已自动跳转到目标页面，自动进入下一步"
+                    return True
                 elif act == "ensure_login":
                     u_val = str(step.get("username") or os.environ.get("RPT_LOGIN_USER") or os.environ.get("QA_USERNAME") or "").strip()
                     p_val = str(step.get("password") or os.environ.get("RPT_LOGIN_PASS") or os.environ.get("QA_PASSWORD") or "").strip()
                     pwd_box = page.locator("input[type='password']").first
                     if pwd_box.count() == 0 and "/login" not in (page.url or "").lower():
-                        state["notice"] = "当前已处于登录状态，直接点「下一步」即可"
+                        state["notice"] = "当前已登录，自动进入下一步"
+                        return True
                     elif not (u_val and p_val):
                         state["notice"] = "🔑 用例不存明文密码（防泄露），请手动登录，或在本地私有 .env 配置 RPT_LOGIN_USER / RPT_LOGIN_PASS"
+                        return False
                     else:
                         usr_box = page.locator("input[type='text'], input[name='username'], input[placeholder*='用户名'], input[placeholder*='账号']").first
                         if usr_box.count() > 0:
@@ -530,28 +540,43 @@ def run_guide(case_path: Path, headless_test: bool = False):
                         try:
                             page.wait_for_url(lambda x: "/login" not in x.lower(), timeout=8000)
                             state["login_auto_fails"] = 0
-                            state["notice"] = "已替你从本地私有凭证自动登录成功，请点「下一步」"
+                            state["notice"] = "已自动登录成功，进入下一步"
+                            return True
                         except Exception:
                             state["login_auto_fails"] = state.get("login_auto_fails", 0) + 1
                             state["notice"] = f"🔑 自动登录未跳转（第 {state['login_auto_fails']} 次），请核对账号密码或验证码后手动登录"
+                            return False
                 elif act == "click":
                     loc = _resolve_locator(page, step)
                     if loc:
                         loc.click(timeout=5000)
                         page.wait_for_timeout(600)
-                        state["notice"] = "已替你点击目标，请核对结果后点「下一步」"
+                        state["notice"] = "已替你点击目标，自动进入下一步"
+                        return True
+                    state["notice"] = "未找到该步按钮，请手动点击后点「下一步」"
+                    return False
                 elif act == "fill":
                     loc = _resolve_locator(page, step)
                     if loc:
                         loc.fill(str(step.get("value") or ""), timeout=5000)
-                        state["notice"] = "已替你填入内容，请核对后点「下一步」"
+                        state["notice"] = "已替你填入内容，自动进入下一步"
+                        return True
+                    state["notice"] = "未找到该步输入框，请手动输入后点「下一步」"
+                    return False
                 elif act == "press":
                     page.keyboard.press(str(step.get("value") or step.get("key") or "Enter"))
-                    state["notice"] = "已替你按键"
+                    state["notice"] = "已替你按键，自动进入下一步"
+                    return True
+                elif act == "wait_ms":
+                    page.wait_for_timeout(min(2000, int(step.get("ms", 800))))
+                    state["notice"] = "等待完成，自动进入下一步"
+                    return True
                 else:
                     state["notice"] = "该步为人工目视检查点，请核对后点「下一步」或「标记异常」"
+                    return False
             except Exception as ex:
                 state["notice"] = f"自动执行失败：{str(ex)[:60]}（请手动操作）"
+                return False
 
         # Navigate to first URL automatically so human starts right on the target app
         first_url = next((s.get("url") for s in steps if s.get("url")), "")
@@ -592,7 +617,11 @@ def run_guide(case_path: Path, headless_test: bool = False):
                         state["notice"] = f"已回到第 {state['index'] + 1} 步"
                         sync_ui(relocate=True)
                 elif act == "auto":
-                    auto_execute_current()
+                    if auto_execute_current():
+                        cur = steps[state["index"]]
+                        state["results"].append({"step": state["index"] + 1, "title": cur.get("title", ""), "status": "PASS"})
+                        if state["index"] + 1 < len(steps):
+                            state["index"] += 1
                     sync_ui(relocate=True)
                 elif act == "next":
                     cur = steps[state["index"]]
