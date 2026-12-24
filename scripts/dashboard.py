@@ -3978,8 +3978,8 @@ function toggleLang() {
 let GUIDE_TOUR_STEP = 0;
 const GUIDE_TOUR_STEPS = [
   {
-    imgZh: '/assets/usage-step1-setup.png',
-    imgEn: '/assets/usage-step1-setup-en.png',
+    imgZh: '/assets/usage-step1-setup.gif',
+    imgEn: '/assets/usage-step1-setup.gif',
     zh: {
       short: '1. 本网页只是监控台',
       tag: 'STEP 1 / 4 · 核心定位',
@@ -4008,8 +4008,8 @@ const GUIDE_TOUR_STEPS = [
     }
   },
   {
-    imgZh: '/assets/usage-step2-solo.png',
-    imgEn: '/assets/usage-step2-solo-en.png',
+    imgZh: '/assets/usage-step2-solo.gif',
+    imgEn: '/assets/usage-step2-solo.gif',
     zh: {
       short: '2. 单兵一句话测修闭环',
       tag: 'STEP 2 / 4 · 最常用玩法',
@@ -4038,8 +4038,8 @@ const GUIDE_TOUR_STEPS = [
     }
   },
   {
-    imgZh: '/assets/usage-step3-team.png',
-    imgEn: '/assets/usage-step3-team-en.png',
+    imgZh: '/assets/usage-step3-team.gif',
+    imgEn: '/assets/usage-step3-team.gif',
     zh: {
       short: '3. 双 AI 分工防摆烂',
       tag: 'STEP 3 / 4 · 团队 / 大项目玩法',
@@ -4068,8 +4068,8 @@ const GUIDE_TOUR_STEPS = [
     }
   },
   {
-    imgZh: '/assets/usage-step4-more.png',
-    imgEn: '/assets/usage-step4-more-en.png',
+    imgZh: '/assets/usage-step4-more.gif',
+    imgEn: '/assets/usage-step4-more.gif',
     zh: {
       short: '4. 回归 / 带教 / 终端 / 交付',
       tag: 'STEP 4 / 4 · 衍生与跨端玩法',
