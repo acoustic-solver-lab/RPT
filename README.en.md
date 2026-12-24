@@ -99,11 +99,11 @@ Any recorded 0-token case turns into a live step-by-step browser coach for onboa
 
 | KPI Analytics Overview | Defect Pool (Before/After Proof & Gates) |
 |---|---|
-| ![KPI Overview](./assets/kpi-overview.png) | ![Defect Pool](./assets/issue-pool.png) |
+| ![KPI Overview](./assets/kpi-overview-en.png) | ![Defect Pool](./assets/issue-pool-en.png) |
 
 | 0-Token Case Library (Replay & Coach) | Quick Start (3 Modes & Copyable Prompts) |
 |---|---|
-| ![Case Library](./assets/cases-library.png) | ![Quick Start](./assets/quick-start.png) |
+| ![Case Library](./assets/cases-library-en.png) | ![Quick Start](./assets/quick-start-en.png) |
 
 ---
 
