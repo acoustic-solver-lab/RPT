@@ -81,7 +81,7 @@ JOB_SEQ = 0
 JOB_LOCK = threading.Lock()
 REPO_QUEUES: dict[str, queue.Queue] = {}
 QUEUE_LOCK = threading.Lock()
-LIVE_FIXER_CFG = {"fixer": "desktop", "repo_dir": ""}
+LIVE_FIXER_CFG = {"fixer": "antigravity-auto", "repo_dir": ""}
 UNITY_POOL = UnitySandboxPool(max_slots=3)
 
 
@@ -608,20 +608,37 @@ def _run_fix_task_now(task: dict):
             + f"。完成后务必执行下面命令通知 QA 工具自动拉起 Unity 游戏复测并录屏验收：\n{callback_cmd}"
         )
     else:
+        ctx = bug.get("context") or {}
+        ctx_lines = []
+        if ctx:
+            ctx_lines.append("## 环境与项目上下文（已自动注入，无需重复摸排）")
+            for k, v in ctx.items():
+                if v:
+                    ctx_lines.append(f"- {k}：{v}")
+        ctx_block = ("\n".join(ctx_lines) + "\n\n") if ctx_lines else ""
         prompt = (
-            f"请你修复下面这条线上测试发现的缺陷（第 {rnd} 轮）：\n"
+            f"请你作为修复工程师，直接处理下面这条 RPT 工单（第 {rnd} 轮）：\n\n"
+            f"## 工单信息\n"
             f"- 缺陷编号：{bug['id']}\n"
+            f"- 类型：{bug.get('target_type', 'web')}\n"
             f"- 标题：{bug['title']}\n"
-            f"- 页面地址：{bug.get('url','')}\n"
+            f"- 执行命令 / 页面地址：{bug.get('cmd') or bug.get('url','')}\n"
+            f"- 关联仓库：{resolved_repo}\n"
             f"- 判定依据：{bug.get('source','')}\n"
             f"- 预期效果：{bug.get('expected','')}\n"
             f"- 实际现象：{bug.get('actual','')}\n"
             f"- 改进建议：{bug.get('fix_idea','')}\n"
+            + (f"- 实拍截图：{bug.get('screenshot','')}（请先用 glance.cmd 查看截图确认现场）\n" if bug.get("screenshot") else "")
+            + (f"- 完整日志：{bug.get('log_path','')}\n" if bug.get("log_path") else "")
             + (f"- 上一轮自动验收打回原因：{extra_feedback}\n" if extra_feedback else "")
-            + f"\n请在当前仓库定位并修复该问题，构建并部署到测试环境。完成后务必执行下面命令通知 QA 工具自动复测验收：\n{callback_cmd}"
+            + "\n"
+            + ctx_block
+            + f"## 执行要求\n"
+            + f"1. 根据上述上下文直接定位根因并修复（Web 缺陷修代码构建部署，终端/环境缺陷直接登录目标主机排查修复并复测原命令退出码=0）。\n"
+            + f"2. 完成后务必执行下面命令通知 RPT 看板进入复测验收：\n{callback_cmd}"
         )
 
-    if fixer in ("desktop", "antigravity"):
+    if fixer == "desktop":
         # Wait for any local desktop Agent session (Antigravity / Claude / Codex / DSH) to claim via GET /api/bugs/next
         bug["status"] = "OPEN" if rnd <= 1 else "STILL_BROKEN"
         bug["round"] = max(0, rnd - 1)
@@ -629,7 +646,7 @@ def _run_fix_task_now(task: dict):
         save_bugs(items)
         return
 
-    if fixer == "antigravity-auto":
+    if fixer in ("antigravity", "antigravity-auto"):
         ls_addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
         csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
         proj_id = os.environ.get("ANTIGRAVITY_PROJECT_ID", "").strip()
@@ -641,7 +658,7 @@ def _run_fix_task_now(task: dict):
             return
         payload = {
             "title": f"QA修复 {bug_id} R{rnd}: {bug['title'][:28]}",
-            "tags": ["emergent-qa", "unity" if bug.get("target_type") == "unity" else "web"],
+            "tags": ["emergent-qa", bug.get("target_type") or "web"],
             "prompt": [{"text": prompt}],
         }
         if proj_id:
@@ -660,6 +677,8 @@ def _run_fix_task_now(task: dict):
             with urllib.request.urlopen(req, timeout=15) as r:
                 resp = json.loads(r.read().decode("utf-8", errors="replace"))
             cid = (resp.get("conversation") or {}).get("id", "")
+            bug["status"] = f"FIXING_R{rnd}"
+            bug["conversation_id"] = cid
             bug.setdefault("history", []).append(f"已自动创建反重力修复会话 ({cid or 'ok'})，等待修复后回调 /api/bugs/notify-fixed")
             save_bugs(items)
         except Exception as ex:
@@ -709,6 +728,9 @@ def dispatch_bug_to_fixer(bug_id: str, fixer: str, repo_dir: str, extra_feedback
     bug = next((b for b in items if b.get("id") == bug_id), None)
     if not bug:
         return False, f"未找到缺陷 {bug_id}"
+    cur_st = str(bug.get("status") or "")
+    if cur_st.startswith("FIXING_") or cur_st.startswith("QUEUED_"):
+        return False, f"工单 {bug_id} 当前已在处理中（{cur_st}），已防重拦截，避免重复拉起并发会话"
     bug["round"] = int(bug.get("round", 0)) + 1
     bug["fixer"] = fixer
     resolved_repo = resolve_repo_dir(bug.get("url", ""), repo_dir)
@@ -722,6 +744,57 @@ def dispatch_bug_to_fixer(bug_id: str, fixer: str, repo_dir: str, extra_feedback
     q = _ensure_repo_worker(resolved_repo)
     q.put({"bug_id": bug_id, "fixer": fixer, "repo_dir": resolved_repo, "extra_feedback": extra_feedback})
     return True, f"已将 {bug_id} 加入 {fixer} 串行修复队列（{resolved_repo}，第 {bug['round']} 轮，当前排队 {q.qsize()} 个）"
+
+
+def cancel_bug_dispatch(bug_id: str):
+    items = load_bugs()
+    bug = next((b for b in items if b.get("id") == bug_id), None)
+    if not bug:
+        return False, f"未找到缺陷 {bug_id}"
+    cur_st = str(bug.get("status") or "")
+    if not (cur_st.startswith("QUEUED_") or cur_st.startswith("FIXING_") or cur_st == "VERIFYING"):
+        return False, f"工单 {bug_id} 当前状态为 {cur_st}，无需取消"
+    # Stop any running CLI job referencing this bug_id
+    with JOB_LOCK:
+        for j in JOBS.values():
+            if j.get("running") and bug_id in str(j.get("name", "")):
+                proc = j.get("proc")
+                if proc and proc.poll() is None:
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
+                j["running"] = False
+                j.setdefault("logs", []).append(f"=== 用户手动取消工单 {bug_id} 派发 ===")
+    # If dispatched to Antigravity, also terminate/remove that spawned conversation via ConversationService
+    cid = str(bug.get("conversation_id") or "").strip()
+    agy_note = ""
+    if cid:
+        ls_addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
+        csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+        if ls_addr and csrf:
+            try:
+                req = urllib.request.Request(
+                    f"http://{ls_addr}/product.v1.ConversationService/DeleteConversation",
+                    data=json.dumps({"conversationId": cid}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Connect-Protocol-Version": "1",
+                        "x-antigravity-csrf-token": csrf,
+                    },
+                    method="POST",
+                )
+                urllib.request.urlopen(req, timeout=8).read()
+                agy_note = f"，并已终止反重力会话 {cid[:8]}"
+            except Exception as ex:
+                agy_note = f"（终止反重力会话失败：{ex}）"
+        bug["conversation_id"] = ""
+    old_fixer = bug.get("fixer", "")
+    bug["round"] = max(0, int(bug.get("round", 1)) - 1)
+    bug["status"] = "OPEN" if bug["round"] == 0 else "STILL_BROKEN"
+    bug.setdefault("history", []).append(f"用户手动取消派发（原状态 {cur_st} / {old_fixer}）{agy_note}，已退回 {bug['status']}")
+    save_bugs(items)
+    return True, f"已取消 {bug_id} 派发并退回 {bug['status']}{agy_note}"
 
 
 def trigger_bug_verify(bug_id: str, fix_summary: str = "", model: str = "", username: str = "", password: str = "", exe: str = "", spawn_agent: bool = False):
@@ -1054,10 +1127,21 @@ def stop_active_job(job_id: str = ""):
     return True, f"已停止 {len(targets)} 个任务"
 
 
+TERM_COACH_PY = Path(r"C:\Users\Lenovo\.agents\skills\questpool-term\scripts\term_coach.py")
+
+
 def start_guide(case_file: str):
     p = CASES_DIR / Path(case_file).name
     if not p.exists():
         return False, f"找不到用例文件: {case_file}"
+    try:
+        case_data = json.loads(p.read_text(encoding="utf-8-sig"))
+    except Exception:
+        case_data = {}
+    if (case_data.get("mode") == "terminal" or case_data.get("target_type") == "terminal") and TERM_COACH_PY.exists():
+        cmd = [sys.executable, str(TERM_COACH_PY), "--case", str(p)]
+        ok, msg, _ = _spawn_job(f"终端人工向导 {p.name}", cmd, kind="browser")
+        return ok, msg
     if not GUIDE_PY.exists():
         return False, "当前环境未安装 guide.py"
     cmd = [sys.executable, str(GUIDE_PY), "--case", str(p)]
@@ -1564,7 +1648,7 @@ HTML_PAGE = r"""<!doctype html>
             <div class="flow-node ok"><strong>5. FIXED 核销</strong><span>最多 3 轮防震荡</span></div>
           </div>
           <div class="prompt-box">
-            <span id="promptMode1">用 rpt 对 http://localhost:3000 跑一轮深度测试，发现真缺陷直接建单、在当前仓库修复并独立盲测验收。</span>
+            <span id="promptMode1">用 rpt 对 http://localhost:3000 跑一轮深度测试，严禁写脚本批量循环点击代替真实看图与推理（必须单步操作 + 真实看图判断），发现真缺陷直接建单、在当前仓库修复并独立盲测验收。</span>
             <button onclick="copyTextById('promptMode1')">复制指令</button>
           </div>
         </div>
@@ -1614,7 +1698,7 @@ HTML_PAGE = r"""<!doctype html>
             <div class="flow-node ok"><strong>5. 一键导出交差</strong><span>Excel(嵌图) + MP4 + 0-Token</span></div>
           </div>
           <div class="prompt-box">
-            <span id="promptMode3">使用 rpt 技能进入「只测不改」QA 轮询值守模式（严禁修改业务源码）：1) 对目标站点 http://localhost:3000 做 1920×1080 实机录屏探索（或按我给的验收文档逐项实测），发现真缺陷带红框实拍图写入 http://127.0.0.1:39899 工单池；2) 同时轮询 GET http://127.0.0.1:39899/api/bugs（每 2 分钟一次），一旦发现 VERIFYING 工单，立即作为独立裁判进入目标业务页实机复测，凭新实拍截图与目标页 URL 调 web_solo_ctl.py verify 裁决（通过或打回 STILL_BROKEN，严禁停在登录页或仅凭 commit 放行）。结束条件（满足任一条即收尾停机并汇报）：① 全部清单测完且本次工单全部进入终态（FIXED/DISMISSED/达 3 轮上限）；② 探索已扫完且连续 15 分钟无新 VERIFYING 回调（防空转）；③ 达到 60 分钟总时长上限或我手动喊停。</span>
+            <span id="promptMode3">使用 rpt 技能进入「只测不改」QA 轮询值守模式（严禁修改业务源码，且严禁写脚本批量循环点击代替真实看图与模型推理）：1) 对目标站点 http://localhost:3000 做 1920×1080 实机录屏探索（逐拍操作 + 看图思考，或按我给的验收文档逐项实测），发现真缺陷带红框实拍图写入 http://127.0.0.1:39899 工单池；2) 同时轮询 GET http://127.0.0.1:39899/api/bugs（每 2 分钟一次），一旦发现 VERIFYING 工单，立即作为独立裁判进入目标业务页实机复测，凭新实拍截图与目标页 URL 调 web_solo_ctl.py verify 裁决（通过或打回 STILL_BROKEN，严禁停在登录页或仅凭 commit 放行）。结束条件（满足任一条即收尾停机并汇报）：① 全部清单测完且本次工单全部进入终态（FIXED/DISMISSED/达 3 轮上限）；② 探索已扫完且连续 15 分钟无新 VERIFYING 回调（防空转）；③ 达到 60 分钟总时长上限或我手动喊停。</span>
             <button onclick="copyTextById('promptMode3')">复制 QA 值守指令</button>
           </div>
           <div class="btns" style="margin-top:10px;">
@@ -1722,15 +1806,16 @@ HTML_PAGE = r"""<!doctype html>
               </div>
             </div>
 
-            <details class="adv-fold" id="fixerPanel" style="margin-bottom:10px;">
+            <details class="adv-fold" id="fixerPanel" open style="margin-bottom:10px;">
               <summary>AI 自动修复派单配置</summary>
               <div class="adv-fold-body">
                 <div class="btns">
                   <select id="fixerAgent" onchange="syncFixerCfg()">
-                    <option value="desktop" selected>桌面端 Agent 领单</option>
-                    <option value="claude">Claude Code</option>
-                    <option value="codex">Codex</option>
+                    <option value="antigravity-auto" selected>反重力 (Antigravity 自动领单)</option>
                     <option value="dsh">DSH</option>
+                    <option value="codex">Codex</option>
+                    <option value="claude">Claude Code</option>
+                    <option value="desktop">桌面端手动领单</option>
                   </select>
                   <input id="fixerRepo" class="inp" onchange="syncFixerCfg()" value="" style="flex:1;" placeholder="关联代码仓库路径（可选）" />
                   <button onclick="copyDshDesktopPrompt()">复制领单指令</button>
@@ -2148,14 +2233,14 @@ async function syncFixerCfg() {
   const fixer = document.getElementById('fixerAgent').value;
   const repo_dir = document.getElementById('fixerRepo').value.trim();
   localStorage.setItem('qa_fixer_repo', repo_dir);
-  localStorage.setItem('qa_fixer_agent', fixer);
+  localStorage.setItem('qa_fixer_agent_v2', fixer);
   await api('/api/config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ fixer, repo_dir }) });
 }
 function restoreFixerCfg() {
   const r = localStorage.getItem('qa_fixer_repo');
-  const f = localStorage.getItem('qa_fixer_agent');
+  const f = localStorage.getItem('qa_fixer_agent_v2');
   if (r) document.getElementById('fixerRepo').value = r;
-  if (f) document.getElementById('fixerAgent').value = f;
+  document.getElementById('fixerAgent').value = f || 'antigravity-auto';
   syncFixerCfg();
 }
 
@@ -2174,6 +2259,17 @@ async function copyDshDesktopPrompt() {
   } catch (e) {
     window.prompt('请手动复制以下接单指令：', prompt);
   }
+}
+
+async function cancelDispatch(id) {
+  const res = await api('/api/bugs/cancel-dispatch', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ id })
+  });
+  alert(res.message);
+  refreshAll();
+  pollJob();
 }
 
 async function dispatchFix(id) {
@@ -2315,6 +2411,7 @@ function renderBugs() {
           </div>
           <div class="btns" style="margin-top:4px;">
             <button class="primary" style="padding:4px 10px;font-size:12px;" onclick="dispatchFix('${bid}')">派发修复</button>
+            ${(String(b.status||'').startsWith('QUEUED_') || String(b.status||'').startsWith('FIXING_') || b.status==='VERIFYING') ? `<button class="danger" style="padding:4px 10px;font-size:12px;" onclick="cancelDispatch('${bid}')">取消派发</button>` : ''}
             <button style="padding:4px 10px;font-size:12px;" onclick="verifyBug('${bid}')">复测</button>
             ${vidBtn}
             ${b.status==='FIXED' ? `<button class="danger" style="padding:4px 10px;font-size:12px;" onclick="rejectBug('${bid}')">打回</button>` : ''}
@@ -2359,7 +2456,7 @@ function renderCases() {
       </div>
       <div class="btns" style="flex-shrink:0;">
         ${isTerm
-          ? `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runTermCase('${escHtml(c.file)}')">回放</button>`
+          ? `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="拉起真实终端并弹出分步向导浮窗，一步步指导操作">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runTermCase('${escHtml(c.file)}')">回放</button>`
           : `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', false)">回放</button><button style="padding:4px 9px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="打开可见浏览器，一步步高亮带教人工测试，支持下一步/替我执行/现场标记异常建单">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', true)">静默</button>`}
       </div>
     </div>`;
@@ -3235,6 +3332,9 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("repo_dir"):
                 LIVE_FIXER_CFG["repo_dir"] = body["repo_dir"]
             self._json({"ok": True, "config": LIVE_FIXER_CFG})
+        elif self.path == "/api/bugs/cancel-dispatch":
+            ok, msg = cancel_bug_dispatch(body.get("id", ""))
+            self._json({"ok": ok, "message": msg}, 200 if ok else 400)
         elif self.path in ("/api/bugs/dispatch", "/api/bugs/auto-dispatch"):
             vcfg = {
                 "model": body.get("model", os.environ.get("QA_MODEL", "gpt-4o-mini")),
