@@ -137,7 +137,9 @@ def list_runs():
         vid_dir = d / "video"
         videos = []
         if vid_dir.exists():
-            videos = sorted(list(vid_dir.glob("*.mp4")) + list(vid_dir.glob("*.webm")))
+            raw_mp4s = [f for f in vid_dir.glob("*.mp4") if ".tmp." not in f.name.lower() and f.is_file() and f.stat().st_size >= 4096]
+            raw_webms = [f for f in vid_dir.glob("*.webm") if ".tmp." not in f.name.lower() and f.is_file() and f.stat().st_size >= 4096]
+            videos = sorted(raw_mp4s, key=lambda f: f.stat().st_size, reverse=True) + sorted(raw_webms, key=lambda f: f.stat().st_size, reverse=True)
         shots = sorted([f.name for f in d.glob("*.png")])
         report = None
         bugs_hit = 0
@@ -2197,16 +2199,38 @@ function openVideo(src, title, fname, ext) {
   const v = document.getElementById('modalVideo');
   const dl = document.getElementById('videoDownloadBtn');
   const dlw = document.getElementById('videoDownloadWebmBtn');
-  document.getElementById('videoTitle').textContent = title;
+  const titleEl = document.getElementById('videoTitle');
+  titleEl.textContent = title;
+  const mp4FallbackUrl = '/api/runs/download-video?run=' + encodeURIComponent(fname || '') + '&fmt=mp4';
   if (dl) {
-    dl.href = '/api/runs/download-video?run=' + encodeURIComponent(fname || '') + '&fmt=mp4';
+    dl.href = mp4FallbackUrl;
     dl.download = (fname || 'qa-replay') + '.mp4';
   }
   if (dlw) {
     dlw.href = '/api/runs/download-video?run=' + encodeURIComponent(fname || '') + '&fmt=webm';
     dlw.download = (fname || 'qa-replay') + '.webm';
   }
+  v.onerror = null;
+  v.pause();
+  v.removeAttribute('src');
+  v.load();
+  let triedFallback = false;
+  v.onerror = () => {
+    if (!triedFallback && fname && src !== mp4FallbackUrl) {
+      triedFallback = true;
+      titleEl.textContent = title + '（正在自动转码修复为标准 MP4...）';
+      v.src = mp4FallbackUrl;
+      v.load();
+      v.play().catch(() => {});
+    } else {
+      titleEl.textContent = title + '（视频尚未录制完成或文件损坏，请稍后刷新重试）';
+    }
+  };
+  v.onloadeddata = () => {
+    titleEl.textContent = title;
+  };
   v.src = src;
+  v.load();
   modal.classList.add('open');
   v.play().catch(() => {});
 }
@@ -2826,10 +2850,10 @@ def _ensure_video_format(run_id: str, fmt: str = "mp4") -> Path | None:
     vid_dir = (RUNS_DIR / run_id / "video").resolve()
     if not str(vid_dir).startswith(str(RUNS_DIR.resolve())) or not vid_dir.exists():
         return None
-    existing = sorted(vid_dir.glob(f"*.{fmt}"))
+    existing = sorted([f for f in vid_dir.glob(f"*.{fmt}") if ".tmp." not in f.name.lower() and f.is_file() and f.stat().st_size >= 4096], key=lambda f: f.stat().st_size, reverse=True)
     if existing:
         return existing[0]
-    sources = sorted(list(vid_dir.glob("*.mp4")) + list(vid_dir.glob("*.webm")))
+    sources = sorted([f for f in (list(vid_dir.glob("*.mp4")) + list(vid_dir.glob("*.webm"))) if ".tmp." not in f.name.lower() and f.is_file() and f.stat().st_size >= 4096], key=lambda f: f.stat().st_size, reverse=True)
     if not sources:
         return None
     src = sources[0]
