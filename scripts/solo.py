@@ -264,6 +264,13 @@ class SoloSession:
         if self.enable_trace:
             self.context.tracing.start(screenshots=True, snapshots=True, sources=False)
         self.page = self.context.new_page()
+        self._rec_start_ts = time.time()
+        self._first_active_ts = 0.0
+        if self.base_url and self.base_url.startswith(("http://", "https://")):
+            try:
+                self.page.goto(self.base_url, wait_until="domcontentloaded", timeout=10000)
+            except Exception:
+                pass
 
         self.page.on("response", lambda r: self.http_errors.append({"status": r.status, "method": r.request.method, "url": r.url}) if r.status >= 400 else None)
         self.page.on("console", lambda m: self.console_errors.append(m.text) if m.type == "error" else None)
@@ -319,7 +326,7 @@ class SoloSession:
             self.browser.close()
             self.pw.stop()
             self.should_stop = True
-            # Auto-transcode WebM -> compact H.264 MP4 and remove raw WebM to save ~70% disk
+            # Auto-transcode WebM -> compact H.264 MP4 (trimming leading blank idle seconds) and remove raw WebM
             try:
                 import subprocess, imageio_ffmpeg
                 vid_dir = self.run_dir / "video"
@@ -327,13 +334,24 @@ class SoloSession:
                 if webms:
                     src = webms[0]
                     out = vid_dir / (src.stem + ".mp4")
-                    r = subprocess.run([
-                        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-i", str(src),
+                    tmp_out = vid_dir / (src.stem + ".tmp.mp4")
+                    trim_ss = 0.0
+                    if self._first_active_ts > self._rec_start_ts:
+                        trim_ss = max(0.0, self._first_active_ts - self._rec_start_ts - 0.5)
+                    ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y"]
+                    if trim_ss >= 1.5:
+                        ff_cmd.extend(["-ss", f"{trim_ss:.2f}"])
+                    ff_cmd.extend([
+                        "-i", str(src),
                         "-c:v", "libx264", "-preset", "fast", "-crf", "24",
-                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(out),
-                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    if r.returncode == 0 and out.exists() and out.stat().st_size > 10000:
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
+                    ])
+                    r = subprocess.run(ff_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if r.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 10000:
+                        tmp_out.replace(out)
                         src.unlink(missing_ok=True)
+                    else:
+                        tmp_out.unlink(missing_ok=True)
             except Exception:
                 pass
             return {
@@ -347,6 +365,8 @@ class SoloSession:
 
         self.step_no += 1
         now_ts = time.time()
+        if self._first_active_ts == 0.0 and action != "stop":
+            self._first_active_ts = now_ts
         gap_s = (now_ts - self._last_cmd_ts) if self._last_cmd_ts > 0 else 99.0
         self._last_cmd_ts = now_ts
         if action in ("inspect", "note_bug", "stop"):
