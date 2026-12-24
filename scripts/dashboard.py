@@ -210,7 +210,8 @@ def list_runs():
                 pass
         vid_name = f"video/{videos[0].name}" if videos else None
         vid_ext = videos[0].suffix.lstrip(".") if videos else "mp4"
-        vid_mb = round(videos[0].stat().st_size / (1024 * 1024), 2) if videos else 0
+        vid_bytes = videos[0].stat().st_size if videos else 0
+        vid_mb = round(vid_bytes / (1024 * 1024), 2) if vid_bytes else 0
         run_bugs_cnt = sum(
             1 for b in all_bugs
             if b.get("run_id") == d.name or (d.name and d.name in str(b.get("screenshot", "")))
@@ -225,6 +226,7 @@ def list_runs():
             "has_unity_trace": unity_trace.exists() and unity_trace.stat().st_size > 0,
             "video": vid_name,
             "video_ext": vid_ext,
+            "video_size_bytes": vid_bytes,
             "video_size_mb": vid_mb,
             "favorite": d.name in run_favs,
             "shots": shots,
@@ -244,7 +246,8 @@ def list_runs():
                 rec_rel = _term_path_to_rel(rec_p)
                 log_rel = _term_path_to_rel(log_p)
                 shots_rel = [_term_path_to_rel(x) for x in shots_raw if _term_path_to_rel(x)]
-                vid_mb = round(Path(rec_p).stat().st_size / (1024 * 1024), 2) if rec_p and Path(rec_p).exists() else 0
+                vid_bytes = Path(rec_p).stat().st_size if rec_p and Path(rec_p).exists() else 0
+                vid_mb = round(vid_bytes / (1024 * 1024), 2) if vid_bytes else 0
                 run_bugs_cnt = sum(
                     1 for b in all_bugs
                     if sid and (b.get("run_id") == sid or sid in str(b.get("screenshot", "")) or sid in str(b.get("log_path", "")))
@@ -259,6 +262,7 @@ def list_runs():
                     "has_unity_trace": False,
                     "video": rec_rel,
                     "video_ext": Path(rec_p).suffix.lstrip(".") if rec_p else "webp",
+                    "video_size_bytes": vid_bytes,
                     "video_size_mb": vid_mb,
                     "favorite": sid in run_favs,
                     "term_log": log_rel,
@@ -1201,7 +1205,7 @@ def start_guide(case_file: str):
     if (case_data.get("mode") == "terminal" or case_data.get("target_type") == "terminal") and TERM_COACH_PY.exists():
         cmd = [sys.executable, str(TERM_COACH_PY), "--case", str(p)]
         if os.name == "nt":
-            flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
             return True, f"已以独立进程启动终端人工向导 {p.name}（看板重启不会影响向导窗口）"
         ok, msg, _ = _spawn_job(f"终端人工向导 {p.name}", cmd, kind="browser")
@@ -1210,7 +1214,7 @@ def start_guide(case_file: str):
         return False, "当前环境未安装 guide.py"
     cmd = [sys.executable, str(GUIDE_PY), "--case", str(p)]
     if os.name == "nt":
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
         return True, f"已以独立进程启动人工测试向导 {p.name}（看板重启不会影响向导窗口）"
     ok, msg, _ = _spawn_job(f"人工测试向导 {p.name}", cmd, kind="browser")
@@ -2310,6 +2314,15 @@ let CASE_PAGE = 1;
 let CASE_PAGE_SIZE = 8;
 let CASE_FAV_ONLY = false;
 
+function formatVideoSize(r) {
+  if (!r || !r.video) return '';
+  const b = Number(r.video_size_bytes || 0);
+  if (b >= 1048576) return (b / 1048576).toFixed(b >= 10485760 ? 1 : 2) + ' MB';
+  if (b >= 1024) return Math.round(b / 1024) + ' KB';
+  if (r.video_size_mb > 0) return r.video_size_mb + ' MB';
+  return '';
+}
+
 function escHtml(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;')
@@ -2965,10 +2978,12 @@ function renderBugs() {
       const mrid = escHtml(matchedRun.id);
       const isTerm = matchedRun.target_type === 'terminal';
       const vUrl = isTerm ? `/term-runtime/${escHtml(matchedRun.video)}` : `/runs/${mrid}/${escHtml(matchedRun.video)}`;
+      const szTag = formatVideoSize(matchedRun);
+      const szSuffix = szTag ? ` (${szTag})` : '';
       if ((matchedRun.video_ext || '').toLowerCase() === 'webp') {
-        vidBtn = `<button style="padding:4px 10px;font-size:12px;" onclick="openImgModal('${vUrl}', '${safeTitleJs} · 终端录屏')">看本批录屏</button>`;
+        vidBtn = `<button style="padding:4px 10px;font-size:12px;" onclick="openImgModal('${vUrl}', '${safeTitleJs} · 终端录屏${szSuffix}')">看本批录屏${szSuffix}</button>`;
       } else {
-        vidBtn = `<button style="padding:4px 10px;font-size:12px;" onclick="openVideo('${vUrl}', '${safeTitleJs}', '${mrid}', '${escHtml(matchedRun.video_ext || 'mp4')}')">播放本批录屏</button>`;
+        vidBtn = `<button style="padding:4px 10px;font-size:12px;" onclick="openVideo('${vUrl}', '${safeTitleJs}${szSuffix}', '${mrid}', '${escHtml(matchedRun.video_ext || 'mp4')}')">播放本批录屏${szSuffix}</button>`;
       }
     }
     return `
@@ -3181,7 +3196,9 @@ function renderRuns() {
     const basePrefix = isTerm ? '/term-runtime/' : `/runs/${rid}/`;
     const vidUrl = r.video ? (isTerm ? `/term-runtime/${escHtml(r.video)}` : `/runs/${rid}/${escHtml(r.video)}`) : '';
     const isWebp = (r.video_ext || '').toLowerCase() === 'webp';
-    const vidSizeLabel = r.video ? `${String(r.video_ext || 'mp4').toUpperCase()}${r.video_size_mb ? (' · ' + r.video_size_mb + ' MB') : ''}` : '无视频';
+    const szTxt = formatVideoSize(r);
+    const vidSizeLabel = r.video ? `${String(r.video_ext || 'mp4').toUpperCase()}${szTxt ? (' · ' + szTxt) : ''}` : '无视频';
+    const szParen = szTxt ? ` (${szTxt})` : '';
     const runBugs = getBugsForRun(r.id);
     const runBugsHtml = runBugs.length ? `<div id="bugs_${rid}" class="run-bugs-box" style="display:none;">
       ${runBugs.map(b => {
@@ -3224,8 +3241,8 @@ function renderRuns() {
       </div>
       <div class="btns">
         ${vidUrl ? (isWebp
-          ? `<button class="primary" onclick="openImgModal('${vidUrl}', '${rcase} · 终端动图录屏')">播放终端录屏</button><a href="${vidUrl}" download="${rid}.webp"><button>下载 WebP</button></a>`
-          : `<button class="primary" onclick="openVideo('${vidUrl}', '${rcase}', '${rid}', '${escHtml(r.video_ext || 'mp4')}')">播放录屏</button><a href="/api/runs/download-video?run=${encodeURIComponent(r.id)}&fmt=mp4" download="${rid}.mp4"><button>下载 MP4</button></a><a href="/api/runs/download-video?run=${encodeURIComponent(r.id)}&fmt=mov" download="${rid}.mov"><button>MOV</button></a>`) : ''}
+          ? `<button class="primary" onclick="openImgModal('${vidUrl}', '${rcase} · 终端动图录屏${szParen}')">播放终端录屏${szParen}</button><a href="${vidUrl}" download="${rid}.webp"><button>下载 WebP</button></a>`
+          : `<button class="primary" onclick="openVideo('${vidUrl}', '${rcase}${szParen}', '${rid}', '${escHtml(r.video_ext || 'mp4')}')">播放录屏${szParen}</button><a href="/api/runs/download-video?run=${encodeURIComponent(r.id)}&fmt=mp4" download="${rid}.mp4"><button>下载 MP4${szParen}</button></a><a href="/api/runs/download-video?run=${encodeURIComponent(r.id)}&fmt=mov" download="${rid}.mov"><button>MOV</button></a>`) : ''}
         ${runBugs.length ? `<button class="trace" onclick="togglePreview('${rid}','bugs')">展开关联工单与截图 (${runBugs.length})</button><button onclick="filterIssuesByRun('${rid}')">在工单池查看</button>` : ''}
         ${r.term_log ? `<a href="/term-runtime/${escHtml(r.term_log)}" target="_blank"><button>完整日志</button></a>` : ''}
         <a href="/api/bugs/export?fmt=xlsx&run=${encodeURIComponent(r.id)}" download="bugs_${rid}.xlsx"><button>本次工单 Excel(含图)${runBugs.length ? ' (' + runBugs.length + ')' : ''}</button></a>
@@ -3444,10 +3461,24 @@ async function refreshStorageBadge() {
 }
 
 async function runStorageCleanup() {
-  if (!confirm('将保留所有缺陷工单截图与 MP4 录屏，自动清理超大 trace.zip、重复 WebM 与冗余过程截图。是否立即清理？')) return;
-  const res = await api('/api/storage/cleanup', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
-  alert(`已释放 ${res.freed_mb} MB（删除 ${res.removed_files} 个冗余文件），当前占用 ${res.after.total_mb} MB。`);
-  refreshAll();
+  if (!confirm('将保留所有缺陷工单截图与 MP4 录屏，自动清理超大 trace.zip、重复 WebM、残留临时文件与未被引用的过程截图。是否立即清理？')) return;
+  const btn = document.getElementById('storageBtn');
+  const prevTxt = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = CURRENT_LANG === 'en' ? 'Cleaning...' : '清理中...'; }
+  try {
+    const res = await api('/api/storage/cleanup', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    if (res && res.ok) {
+      const skipMsg = res.skipped_locked ? `（跳过 ${res.skipped_locked} 个正在录制的占用文件）` : '';
+      alert(`已释放 ${res.freed_mb} MB（删除 ${res.removed_files} 个冗余文件${skipMsg}），当前占用 ${res.after.total_mb} MB。`);
+    } else {
+      alert('存储清理返回异常：' + JSON.stringify(res || {}));
+    }
+    await refreshAll();
+  } catch (e) {
+    alert('存储清理失败：' + (e && e.message ? e.message : e));
+  } finally {
+    if (btn) { btn.disabled = false; if (btn.textContent === '清理中...' || btn.textContent === 'Cleaning...') btn.textContent = prevTxt; }
+  }
 }
 
 async function refreshAll() {
@@ -3968,25 +3999,31 @@ def _protected_screenshots() -> set[str]:
 def get_storage_stats() -> dict:
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     protected = _protected_screenshots()
-    total_b = trace_b = webm_dup_b = step_png_b = video_b = 0
+    total_b = trace_b = webm_dup_b = step_png_b = tmp_b = video_b = 0
     runs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)
     for d in runs:
-        has_mp4 = bool(list((d / "video").glob("*.mp4"))) if (d / "video").exists() else False
+        vid_dir = d / "video"
+        has_mp4 = bool([x for x in vid_dir.glob("*.mp4") if ".tmp." not in x.name.lower() and x.stat().st_size >= 4096]) if vid_dir.exists() else False
         for f in d.rglob("*"):
             if not f.is_file():
                 continue
-            sz = f.stat().st_size
+            try:
+                sz = f.stat().st_size
+            except OSError:
+                continue
             total_b += sz
             name_l = f.name.lower()
             if name_l == "trace.zip":
                 trace_b += sz
+            elif ".tmp." in name_l:
+                tmp_b += sz
             elif f.suffix.lower() in (".mp4", ".webm", ".mov"):
                 video_b += sz
                 if f.suffix.lower() == ".webm" and has_mp4:
                     webm_dup_b += sz
-            elif f.suffix.lower() == ".png" and name_l.startswith("step_") and str(f.resolve()).lower() not in protected:
+            elif f.suffix.lower() == ".png" and (name_l.startswith("step_") or name_l == "latest.png") and str(f.resolve()).lower() not in protected:
                 step_png_b += sz
-    reclaim_b = trace_b + webm_dup_b + step_png_b
+    reclaim_b = trace_b + webm_dup_b + step_png_b + tmp_b
     return {
         "total_mb": round(total_b / 1048576, 1),
         "trace_mb": round(trace_b / 1048576, 1),
@@ -4001,41 +4038,49 @@ def cleanup_storage(keep_runs: int = 8) -> dict:
     protected = _protected_screenshots()
     freed = 0
     removed_files = 0
+    skipped_locked = 0
+
+    def _safe_unlink(fp: Path):
+        nonlocal freed, removed_files, skipped_locked
+        try:
+            sz = fp.stat().st_size
+            fp.unlink()
+            freed += sz
+            removed_files += 1
+        except FileNotFoundError:
+            pass
+        except OSError:
+            skipped_locked += 1
+
     runs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)
     for idx, d in enumerate(runs):
         vid_dir = d / "video"
-        has_mp4 = bool(list(vid_dir.glob("*.mp4"))) if vid_dir.exists() else False
+        has_mp4 = bool([x for x in vid_dir.glob("*.mp4") if ".tmp." not in x.name.lower() and x.is_file() and x.stat().st_size >= 4096]) if vid_dir.exists() else False
         # 1. Remove bloated trace.zip (100-500 MB each)
         tr = d / "trace.zip"
         if tr.is_file():
-            freed += tr.stat().st_size
-            tr.unlink(missing_ok=True)
-            removed_files += 1
-        # 2. Remove redundant .webm if .mp4 already exists
-        if has_mp4 and vid_dir.exists():
-            for wm in vid_dir.glob("*.webm"):
-                freed += wm.stat().st_size
-                wm.unlink(missing_ok=True)
-                removed_files += 1
+            _safe_unlink(tr)
+        # 2. Remove broken .tmp.* files and redundant .webm if valid .mp4 already exists
+        if vid_dir.exists():
+            for f in list(vid_dir.glob("*")):
+                if not f.is_file():
+                    continue
+                nl = f.name.lower()
+                if ".tmp." in nl:
+                    _safe_unlink(f)
+                elif has_mp4 and f.suffix.lower() == ".webm":
+                    _safe_unlink(f)
         # 3. Remove routine step_*.png & latest.png not referenced by any bug ticket
-        for png in d.glob("*.png"):
+        for png in list(d.glob("*.png")):
             nl = png.name.lower()
             if (nl.startswith("step_") or nl == "latest.png") and str(png.resolve()).lower() not in protected:
-                freed += png.stat().st_size
-                png.unlink(missing_ok=True)
-                removed_files += 1
-        # 4. For old runs beyond keep_runs, remove videos too (keep protected bug screenshots)
-        if idx >= keep_runs and vid_dir.exists():
-            for vf in vid_dir.glob("*"):
-                if vf.is_file():
-                    freed += vf.stat().st_size
-                    vf.unlink(missing_ok=True)
-                    removed_files += 1
+                _safe_unlink(png)
     stats = get_storage_stats()
     return {
         "ok": True,
         "freed_mb": round(freed / 1048576, 1),
         "removed_files": removed_files,
+        "skipped_locked": skipped_locked,
         "after": stats,
     }
 
@@ -4077,15 +4122,18 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header("Content-Range", f"bytes {start}-{end}/{total_size}")
                     self.send_header("Content-Length", str(length))
                     self.end_headers()
-                    with target.open("rb") as f:
-                        f.seek(start)
-                        remaining = length
-                        while remaining > 0:
-                            chunk = f.read(min(65536, remaining))
-                            if not chunk:
-                                break
-                            self.wfile.write(chunk)
-                            remaining -= len(chunk)
+                    try:
+                        with target.open("rb") as f:
+                            f.seek(start)
+                            remaining = length
+                            while remaining > 0:
+                                chunk = f.read(min(65536, remaining))
+                                if not chunk:
+                                    break
+                                self.wfile.write(chunk)
+                                remaining -= len(chunk)
+                    except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, OSError):
+                        pass
                     return
 
         self.send_response(200)
@@ -4093,12 +4141,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(total_size))
         self.end_headers()
-        with target.open("rb") as f:
-            while True:
-                chunk = f.read(65536)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
+        try:
+            with target.open("rb") as f:
+                while True:
+                    chunk = f.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, OSError):
+            pass
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -4413,7 +4464,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=39899)
     args = ap.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    class SinglePortThreadingHTTPServer(ThreadingHTTPServer):
+        allow_reuse_address = False
+        daemon_threads = True
+
+    server = SinglePortThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"QA_DASHBOARD_READY http://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()
 
