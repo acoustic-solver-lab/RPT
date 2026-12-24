@@ -240,6 +240,7 @@ class SoloSession:
         self.http_errors = []
         self.console_errors = []
         self.should_stop = False
+        self.login_fail_count = 0
 
         vp_w = int(os.environ.get("RPT_VIEWPORT_WIDTH", "1920"))
         vp_h = int(os.environ.get("RPT_VIEWPORT_HEIGHT", "1080"))
@@ -357,18 +358,46 @@ class SoloSession:
             elif action == "ensure_login":
                 self.page.wait_for_timeout(1000)
                 if "/login" in self.page.url:
-                    u = self.page.locator("input[type='text'], input[placeholder*='用户名'], input[placeholder*='账号']").first
-                    p = self.page.locator("input[type='password']").first
-                    self._highlight(u, 200)
-                    u.fill(self.username)
-                    self._highlight(p, 200)
-                    p.fill(self.password)
-                    b = self.page.get_by_role("button", name=re.compile("登.*录")).first
-                    self._highlight(b, 250)
-                    b.click()
-                    self.page.wait_for_url(lambda x: "/login" not in x, timeout=20000)
+                    max_auto = int(cmd.get("max_auto_attempts", 2))
+                    if self.login_fail_count >= max_auto or not (self.username and self.password):
+                        self._hud("🔑 请手动登录", "#d97706", "密码多次错误或未配置凭证，已停止自动重试（防锁号）", thought="请在浏览器里手动输入账号密码完成登录，登录后继续。")
+                        try:
+                            self.page.wait_for_url(lambda x: "/login" not in x, timeout=int(cmd.get("manual_wait_ms", 120000)))
+                            self.login_fail_count = 0
+                        except Exception:
+                            return {"ok": False, "manual_required": True, "url": self.page.url, "error": "密码多次错误，已停止自动重试防锁号，请人工手动登录"}
+                    else:
+                        u = self.page.locator("input[type='text'], input[placeholder*='用户名'], input[placeholder*='账号']").first
+                        p = self.page.locator("input[type='password']").first
+                        self._highlight(u, 200)
+                        u.fill(self.username)
+                        self._highlight(p, 200)
+                        p.fill(self.password)
+                        b = self.page.get_by_role("button", name=re.compile("登.*录")).first
+                        self._highlight(b, 250)
+                        b.click()
+                        try:
+                            self.page.wait_for_url(lambda x: "/login" not in x, timeout=10000)
+                            self.login_fail_count = 0
+                        except Exception:
+                            self.login_fail_count += 1
+                            body_txt = ""
+                            try:
+                                body_txt = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 600) : ''")
+                            except Exception:
+                                pass
+                            pwd_err = bool(re.search(r"密码错误|账号或密码|登录失败|验证码|锁定|invalid|incorrect", body_txt, re.I))
+                            if self.login_fail_count >= max_auto or pwd_err:
+                                self._hud("🔑 请手动登录", "#d97706", f"自动登录失败（第 {self.login_fail_count} 次），已转人工手动操作防锁号", thought="请直接在浏览器输入正确账号密码或验证码登录。")
+                                try:
+                                    self.page.wait_for_url(lambda x: "/login" not in x, timeout=int(cmd.get("manual_wait_ms", 120000)))
+                                    self.login_fail_count = 0
+                                except Exception:
+                                    return {"ok": False, "manual_required": True, "url": self.page.url, "error": f"登录失败（已尝试 {self.login_fail_count} 次），已转人工手动登录防锁号"}
+                            else:
+                                return {"ok": False, "url": self.page.url, "error": f"第 {self.login_fail_count} 次自动登录未跳转，请核对凭证"}
                     self.page.wait_for_timeout(1000)
-                self.recorded_steps.append({"action": "ensure_login", "title": title, "expect": "确保登录态"})
+                self.recorded_steps.append({"action": "ensure_login", "title": clean_title, "expect": "确保登录态"})
 
             elif action == "click":
                 loc = resolve_locator(self.page, cmd["locator"])
