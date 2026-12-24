@@ -1,16 +1,105 @@
-# RPT — 视觉实证型 AI QA 控制台与闭环技能
+<div align="center">
 
-> **全程 MP4 录屏留证 · 冰蓝玻璃顶部 HUD · 原生视觉审图 · 独立盲测验货 · 假修一键打回**
+# RPT · Replay Proof Test
 
-**RPT（Replay Proof Test）** 是一套面向 AI 编程代理（Harness，如 Antigravity、DeepSeek Harness、Claude Code、Codex）的**视觉实证 QA 闭环技能与企业级看板**。
+**视觉实证型 AI QA 闭环引擎与企业级 TestOps 控制台**
 
-核心定位很清晰：**执行交给 Harness 跑 Skill，看板只做四件事——效能总览（KPI）、缺陷工单池（含实图 Excel 导出）、Web/终端录屏批次管理、0-Token 确定性回放。**
+*让 AI 不再“口头宣布已修复”——全程 1080P MP4 录屏取证 · 5 道反摆烂验收硬门禁 · 0-Token 确定性回归 · 自动生成交互式人工测试向导*
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-2563eb.svg)](./LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3b82f6.svg)](https://www.python.org/)
+[![Playwright](https://img.shields.io/badge/Engine-Playwright%201920%C3%971080-0ea5e9.svg)](https://playwright.dev/)
+[![Sister Repo: RPT-Unity](https://img.shields.io/badge/3D%20Game%20Edition-RPT--Unity-4f46e5.svg)](https://github.com/acoustic-solver-lab/RPT-Unity)
+
+<br/>
+
+![RPT 企业级控制台动态演示](./assets/demo-console.gif)
+
+</div>
 
 ---
 
-## 快速开始（3 分钟上手）
+## 为什么做 RPT？（直击 AI 编程与 QA 的 6 个真痛点）
 
-### 第 1 步：安装依赖
+| 传统做法 / 常见坑 | RPT 的工程解法 |
+|---|---|
+| **AI 改完代码口头说“已修复”**，其实页面根本没打开或一点击就报错 | **看图说话 + F12/HTTP 零报错硬门禁**：建单与验收全部基于真机实拍截图 |
+| **验收模型偷懒摆烂**：改完后台随便登个录、甚至只凭 `commit` / `HTTP 200` 就自己放行 | **5 道服务端反摆烂硬门禁**：无验收后新图拒审、拿原图/旧图顶包拒审、停在 `/login` 或根首页拒审，工单卡片并排展示修复前后对比图 |
+| **小屏视口制造假排版 Bug**：默认 1366 视口把正常表格挤换行，浪费研发排查 | **默认 1920×1080 标准桌面视口**，所见即用户真实大屏 |
+| **每次回归都要重新调大模型**，慢且烧光 Token | **自动沉淀 0-Token 确定性用例库**，跑一次探索，之后零成本一键回放 |
+| **测完还要另外写文档教新人/客户怎么手动验收** | **副产物直出「交互式人工测试向导」**：拉起浏览器脉冲红框一步步带教，人点「下一步」就能完成验收 |
+| **录屏塞满硬盘 / AI 乱删数据 / 密码试错锁号** | **四层防爆盘瘦身** + **删除分级红线**（仅清自己建的临时脏数据，删原有数据必问）+ **密码错 2 次自动转人工登录** |
+
+---
+
+## 跑一次 RPT，你能拿到什么？（主产出 + 高价值副产物）
+
+RPT 最大的优势在于**“一次探索，顺手白赚整套可持续复用的测试资产”**：
+
+| 类型 | 交付资产 | 解决什么问题 |
+|---|---|---|
+| **主产出 1** | **通过硬门禁验货的闭环缺陷修复** | 每条 `FIXED` 工单同时挂着「缺陷原图」与「绿框验收后新实拍图」，拒绝虚假修复 |
+| **主产出 2** | **企业级 TestOps KPI 看板**（`http://127.0.0.1:39899`） | 实时量化闭环率、首次盲测通过率、打回率、缺陷分级、Web/终端覆盖与近 7 天趋势 |
+| **王牌副产物 1** | **交互式「人工测试向导」（`guide.py`）** | 把任意用例直接变成带教浏览器：顶部冰蓝向导栏 + 脉冲红框聚光灯，教测试新人、产品经理或客户一步步手动点验收，还能一键「替我执行」或「现场截图建单」 |
+| **王牌副产物 2** | **0-Token 确定性回放用例库（`cases/*.json`）** | 每次 AI 探索自动录制标准回放脚本，后续发版回归 **0 模型消耗** 一键重跑 |
+| **王牌副产物 3** | **可直接发群交差的验收包（嵌图 Excel + H.264 MP4）** | Excel 单元格内直接嵌入真实红框截图（不是死路径），MP4 兼容微信/Windows/macOS 直接播放 |
+| **王牌副产物 4** | **跨端统一审计（Web + 托管终端 + Unity 3D）** | 除 Web 外，天然聚合托管终端（SSH/部署脚本 WebP 录屏 + 完整日志），3D 游戏由姊妹仓库 [RPT-Unity](https://github.com/acoustic-solver-lab/RPT-Unity) 独立承接 |
+
+---
+
+## 王牌副产物演示：交互式「人工测试向导（Guided Coach）」
+
+AI 探索沉淀下来的用例，除了 0-Token 自动回放，点一下 **「人工向导」** 就能立刻变成**手把手带教浏览器**：
+- 顶部悬浮冰蓝磨砂向导栏（支持拖拽与折叠，切页刷新不丢进度），用大白话告诉你这一步点哪里、填什么、核对什么。
+- 目标按钮/输入框自动套上 **脉冲红框 + 操作标签**（`✏️ 填写这里` / `👉 点击这里` / `👀 核对这里`）。
+- 4 个交互按钮：**`← 上一步`** · **`⚡ 替我执行这一步`** · **`✅ 下一步 (通过)`** · **`🐞 标记异常并建单`**（现场一键截图 + 抓 F12 报错直写工单池），遇到删除步骤自动拦截「替我执行」防误删。
+
+<div align="center">
+
+![RPT 交互式人工测试向导演示](./assets/demo-guide.gif)
+
+</div>
+
+---
+
+## 三种核心工作流（适配个人开发、研发/QA 分工与客户验收）
+
+```mermaid
+flowchart LR
+    subgraph M1["方式一：单兵全自动闭环"]
+        A1["一句话调用 rpt 技能"] --> B1["Scout 1080P 录屏建单"] --> C1["Hunter 修码构建"] --> D1["Inquisitor 独立盲测"]
+    end
+    subgraph M2["方式二 & 三：研发 / QA 双边解耦流水线"]
+        Q["方式三：QA 轮询值守（只测不改）<br/>Scout 探索建单 + 轮询 VERIFYING 盲测"] -->|写入 OPEN 工单| POOL["RPT 控制台工单池<br/>http://127.0.0.1:39899"]
+        POOL -->|GET /api/bugs/next| DEV["方式二：研发 Harness（只修不自验）<br/>修码部署 → POST /notify-fixed"]
+        DEV -->|交接为 VERIFYING| Q
+        Q -->|5 道硬门禁通过| DONE["FIXED（附修复前后对比图）"]
+        Q -->|未通过 / 假修| BOUNCE["打回 STILL_BROKEN<br/>（上限 3 轮）"]
+        BOUNCE --> POOL
+    end
+```
+
+1. **方式一 · 单兵全自动闭环**：适合单人自测自修，给 Harness 发一句话自动跑完探查、建单、修码与盲测验货。
+2. **方式二 · 研发领单流水线（只修不自验）**：在控制台点击顶部 **「复制 Harness 领单指令」**，编码 Agent 自动循环领单 → 修码部署 → 仅调 `notify-fixed` 交接为 `VERIFYING`（严禁自批通过）。
+3. **方式三 · QA 轮询值守（只测不改 · 斥候 + 裁判）**：在「快速开始」一键复制 QA 值守指令，一边按文档/探索录屏建单，一边每 2 分钟轮询 `VERIFYING` 工单做独立盲测；内置**三层自动停机条件**（全部终态 / 连续 15 分钟无新回调 / 达 60 分钟上限），不空转、不烧 Token。
+
+---
+
+## 控制台实拍一览
+
+| 效能总览 (KPI) | 缺陷工单池（实拍对比 + 反摆烂门禁） |
+|---|---|
+| ![KPI 效能总览](./assets/kpi-overview.png) | ![缺陷工单池](./assets/issue-pool.png) |
+
+| 0-Token 用例库（含「人工向导」一键入口） | 快速开始（三模式流程图 + 一键复制指令） |
+|---|---|
+| ![0-Token 用例库](./assets/cases-library.png) | ![快速开始](./assets/quick-start.png) |
+
+---
+
+## 3 分钟快速上手
+
+### 1. 克隆与安装依赖
 
 ```powershell
 git clone https://github.com/acoustic-solver-lab/RPT.git
@@ -20,97 +109,37 @@ pip install openpyxl pillow imageio-ffmpeg
 playwright install chromium
 ```
 
-### 第 2 步：安装为本地 Agent Skill（简称 `rpt`）
+### 2. 安装为本地 Agent Skill（简称 `rpt`）
 
-将 [`skill/rpt`](./skill/rpt)（或 [`skill/questpool-web`](./skill/questpool-web)）复制到你的 Agent Skills 目录（例如 `~/.agents/skills/rpt/` 或 `~/.gemini/config/skills/rpt/`）。
+将 [`skill/rpt`](./skill/rpt) 复制到你的 Agent Skills 目录（如 `~/.agents/skills/rpt/` 或 `~/.gemini/config/skills/rpt/`）。
 
-### 第 3 步：启动企业级控制台
+### 3. 启动企业级控制台
 
 ```powershell
 py -3 scripts/dashboard.py --port 39899
 ```
 
-浏览器打开 `http://127.0.0.1:39899`，即可看到 4 个核心页面：
-- **效能总览 (KPI)**：闭环率、首次盲测通过率、打回率、缺陷分级分布、端侧覆盖与近 7 天趋势。
-- **缺陷工单池**：分页展示、状态筛选、实拍图点击放大灯箱、一键导出 **Excel（内嵌实图） / CSV / JSON**。
-- **录屏与批次**：Web 浏览器（H.264 MP4 / MOV）与托管终端（`questpool-term` WebP + 完整日志）统一管理，支持按单次测试批次导出工单。
-- **0-Token 用例库**：沉淀每次探索的确定性回放脚本，零模型消耗重复回归。
+打开浏览器访问 `http://127.0.0.1:39899`：
+- 想立刻开跑：点左侧 **「快速开始」**，按你的场景复制方式一 / 二 / 三的 Harness 指令。
+- 想手把手带教人工验收：点左侧 **「0-Token 用例库」** → 任意用例右侧点 **`人工向导`**，或运行：
+  ```powershell
+  py -3 scripts/guide.py --case cases/example-demo.json
+  ```
 
 ---
 
-## 三种核心使用方式（含流程图）
+## 安全红线与防爆盘机制
 
-### 方式一：单兵全自动闭环（让 Harness 直接调 `rpt` 跑完整个循环）
-
-适合**个人开发或单项目自测自修**：你只需给 Harness 发一句话，它自己完成探索录屏、建单、改代码、独立盲测验收，直到全部缺陷核销。
-
-**直接对 Harness 说：**
-> “用 `rpt` 对 `http://localhost:3000` 跑一轮深度测试，发现真缺陷直接建单、在当前仓库修复并独立盲测验收。”
-
-```mermaid
-flowchart LR
-    U["用户发一句话<br/>「用 rpt 测并修」"] --> S["Scout 斥候（Harness 调 rpt）<br/>真机录屏 MP4 + 监听 F12<br/>红框截图写入工单池"]
-    S --> P["QuestPool 工单池<br/>http://127.0.0.1:39899"]
-    P --> H["Hunter 猎人（同 Harness 领单）<br/>看实拍图 + F12 定位根因<br/>改码 · 单测 · 构建部署"]
-    H --> I["Inquisitor 裁判官（独立新会话）<br/>拉真机复测 + 逐像素对比<br/>F12 零报错硬门禁"]
-    I -->|铁证通过| D["FIXED 核销结单"]
-    I -->|假修 / 仍有报错| R["打回 STILL_BROKEN<br/>（最多 3 轮防震荡）"]
-    R --> H
-```
+- **5 道服务端反摆烂门禁**：`POST /api/bugs/verify-result` 在 `fixed=true` 时强制校验新实拍图存在且 ≥ 15 KB、禁止复用原图或历史旧图、禁止停留在 `/login` 登录页或根首页 `/` 过审。
+- **删除操作分级红线**：测试中自己新建的临时脏数据（如 `TEST-` / `RPT-` 前缀）测完直接清理；任何平台原有业务数据或本地文件删除前必须先征得用户确认，人工向导对删除步骤自动禁用「替我执行」。
+- **密码错 2 次自动转人工登录**：检测到连续登录失败、密码错误或验证码提示立即停止自动重试并切回人工操作，防止锁号/封 IP。
+- **四层磁盘防爆**：默认关闭超大 `trace.zip`、结束自动转码 H.264 MP4 并删原始 WebM、常规过程图不堆积、控制台顶部一键「存储瘦身」且自动保护所有工单证据图。
 
 ---
 
-### 方式二：分工流水线（测试入池，另一批 Harness 上看板领单修复）
+## 姊妹项目
 
-适合**测试与研发分离**、**多窗口并发修 Bug**，或者**先把线上问题扫全，再批量交给编码 Agent 修**。
-
-1. **测试侧**：用 `rpt` 跑完探索或验收文档，缺陷自动入池到 `http://127.0.0.1:39899`。
-2. **修复侧**：点看板右上角 **「复制 Harness 领单指令」**，粘贴进任意编码 Agent（DSH / Claude Code / Codex）。
-3. **自动循环**：编码 Agent 会自动循环领单 → 修码部署 → 回调 `/api/bugs/notify-fixed` 触发复测 → 未通过自动打回重修。
-
-```mermaid
-flowchart TB
-    subgraph QA["测试阶段（只管找 Bug 与留证）"]
-        A["Harness / QA 跑 rpt 技能<br/>或导入验收文档实机操作"] --> B["看板沉淀工单 + 实拍图 + MP4<br/>http://127.0.0.1:39899"]
-    end
-
-    subgraph DEV["修复阶段（多编码 Agent 领单）"]
-        B -->|点击「复制 Harness 领单指令」| C["DSH / Claude Code / Codex<br/>GET /api/bugs/next 原子抢单"]
-        C --> D["看图定位根因<br/>修改代码 · 构建 · 部署"]
-        D -->|POST /api/bugs/notify-fixed| E["触发独立盲测复验"]
-    end
-
-    E -->|通过| F["FIXED 结单<br/>（人工仍可一键打回）"]
-    E -->|不通过| G["STILL_BROKEN<br/>附打回原因重新入队"]
-    G --> C
-```
-
----
-
-### 方式三：只测不改 · 一键交付验收包（适合 Stage / 客户环境验收）
-
-当你**不能改被测平台源码**（例如只测 Stage 环境或第三方系统）时：
-1. 让 Harness 按验收文档用 `rpt` 跑完一遍，自动收集所有不符合预期的问题。
-2. 打开 `http://127.0.0.1:39899` → **录屏与批次** → 对本次测试记录直接下载：
-   - **「本次工单 Excel(含图)」**：每条缺陷附带真实嵌入的红框截图，发群里直接用 Excel 打开即可看图。
-   - **「下载 MP4」**：H.264 编码，微信、Windows、macOS 直接播放。
-   - **「0-Token 用例」**：后续研发修完后零成本一键回放复测。
-
----
-
-## 内置存储与防爆盘机制
-
-长时间跑测试最怕录屏和追踪文件把硬盘塞满，本引擎已内置四层保护：
-1. **`trace.zip` 默认关闭**：日常录屏已有 MP4 + 红框截图 + 0-Token 回放，仅排查疑难时加 `--trace` 开启，单次立省 400–500 MB。
-2. **结束自动转 MP4 并删原始 WebM**：体积直接压缩 65%–70%。
-3. **常规步骤不堆积 PNG**：只永久保留 `bug_XX.png` 与 `inspect_XX.png`，普通步骤复用单张 `latest.png`。
-4. **顶部一键「存储瘦身」**：随时查看磁盘占用，一键清理冗余文件（自动保护所有工单关联截图与 MP4）。
-
----
-
-## 配套终端技能
-
-- 如需同时对命令行、SSH 部署脚本做托管窗口录屏与完整日志旁路，可配合安装 `questpool-term`，控制台会自动合并展示终端录屏批次、日志、工单与 0-Token 回放。
+- **Unity 3D 游戏版**：[**RPT-Unity**](https://github.com/acoustic-solver-lab/RPT-Unity)（独立端口 `39900`，1920×1080 MP4 录屏 + 2D 战术雷达回放 + NTFS-Junction 零拷贝并发沙箱池 + 3 槽滚动 960×540 省 Token 预览）。
 
 ## License
 
