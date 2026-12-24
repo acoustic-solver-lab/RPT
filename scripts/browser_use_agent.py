@@ -365,13 +365,13 @@ async def pre_login(page, args) -> bool:
                 pass
         if "/login" in page.url and not args.headless:
             await page.evaluate(HUD_JS, {
-                "badge": "🔑 等待登录",
+                "badge": "🔑 转人工手动登录",
                 "badgeColor": "#d97706",
-                "title": "请直接在浏览器里手动登录（60秒内），登录后 browser-use 自动接管！",
-                "thought": "", "source": "", "expected": "", "actual": "", "fixIdea": "", "dodgeBottom": False,
+                "title": "自动登录未通过（已停止重试防锁号），请手动输入账号密码/验证码登录（90秒内）",
+                "thought": "登录成功后系统会自动继续执行。", "source": "", "expected": "", "actual": "", "fixIdea": "", "dodgeBottom": False,
             })
             try:
-                await page.wait_for_url(lambda u: "/login" not in u, timeout=60000)
+                await page.wait_for_url(lambda u: "/login" not in u, timeout=90000)
             except Exception:
                 pass
         await page.wait_for_timeout(1000)
