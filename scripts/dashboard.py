@@ -1722,6 +1722,8 @@ HTML_PAGE = r"""<!doctype html>
   .adv-fold summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-sec); user-select: none; list-style: none; display: flex; align-items: center; justify-content: space-between; }
   .adv-fold summary::after { content: "展开"; font-size: 11px; color: var(--muted); font-weight: 500; }
   .adv-fold[open] summary::after { content: "收起"; }
+  body.lang-en .adv-fold summary::after { content: "Expand"; }
+  body.lang-en .adv-fold[open] summary::after { content: "Collapse"; }
   .adv-fold-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
   .case-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: #fff; }
   .case-row:hover { border-color: var(--border-strong); }
@@ -1844,6 +1846,7 @@ HTML_PAGE = r"""<!doctype html>
         <button id="storageBtn" onclick="runStorageCleanup()" title="保留所有工单截图与 MP4，自动清理超大 trace.zip、重复 WebM 和冗余过程截图">存储瘦身</button>
         <a href="/api/bugs/export?fmt=xlsx" download="bugs_report.xlsx"><button>导出 Excel (含图)</button></a>
         <button onclick="refreshAll()">刷新数据</button>
+        <button id="langToggleBtn" onclick="toggleLang()" style="font-weight:700;min-width:54px;" title="Switch Chinese / English">EN</button>
       </div>
     </header>
 
@@ -2243,7 +2246,9 @@ function switchView(view) {
     if (el) el.classList.remove('active');
   });
   const map = { analytics: 'navAnalytics', issues: 'navIssues', runs: 'navRuns', cases: 'navCases', guide: 'navGuide' };
-  const titles = { analytics: 'QA 效能总览 (KPI)', issues: '缺陷工单池', runs: '录屏与测试批次', cases: '0-Token 回放用例库', guide: '快速开始与使用流程' };
+  const titles = CURRENT_LANG === 'en'
+    ? { analytics: 'QA Analytics (KPI)', issues: 'Defect Pool', runs: 'Runs & Video', cases: '0-Token Case Library', guide: 'Quick Start' }
+    : { analytics: 'QA 效能总览 (KPI)', issues: '缺陷工单池', runs: '录屏与测试批次', cases: '0-Token 回放用例库', guide: '快速开始与使用流程' };
   const activeNav = document.getElementById(map[view]);
   if (activeNav) activeNav.classList.add('active');
   document.getElementById('viewTitle').textContent = titles[view] || 'QA 效能总览 (KPI)';
@@ -2284,6 +2289,7 @@ function switchView(view) {
   } else if (view === 'cases') {
     colR.classList.add('hidden-section');
   }
+  if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
 }
 
 function setBugFilter(f, btn) {
@@ -2292,6 +2298,7 @@ function setBugFilter(f, btn) {
   document.querySelectorAll('#bugFilterPills .pill-btn').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
   renderBugs();
+  applyI18n();
 }
 
 function openImgModal(src, title) {
@@ -2752,6 +2759,7 @@ function resetBugFilters() {
   const vidEl = document.getElementById('bugHasVidOnly'); if (vidEl) vidEl.checked = false;
   document.querySelectorAll('#bugFilterPills .pill-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
   renderBugs();
+  applyI18n();
 }
 
 function filterIssuesBySite(site) {
@@ -2761,6 +2769,7 @@ function filterIssuesBySite(site) {
   const siteEl = document.getElementById('bugSiteFilter');
   if (siteEl) siteEl.value = BUG_SITE;
   renderBugs();
+  applyI18n();
 }
 
 function filterIssuesByRun(runId) {
@@ -2785,6 +2794,7 @@ function filterIssuesByRun(runId) {
     if (inp) inp.value = runId || '';
   }
   renderBugs();
+  applyI18n();
 }
 
 function getRunForBug(b) {
@@ -2915,6 +2925,7 @@ function renderBugs() {
     </div>` : '';
 
   bEl.innerHTML = cardsHtml + pagerHtml;
+  if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
 }
 
 function renderCases() {
@@ -2948,6 +2959,7 @@ function renderCases() {
       </div>
     </div>` : '';
   cEl.innerHTML = rows + pager;
+  if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
 }
 
 function renderRuns() {
@@ -3030,6 +3042,7 @@ function renderRuns() {
       </div>
     </div>` : '';
   rEl.innerHTML = rows + pager;
+  if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
 }
 
 function renderAnalytics() {
@@ -3199,6 +3212,7 @@ async function refreshStorageBadge() {
     const btn = document.getElementById('storageBtn');
     if (btn) {
       btn.textContent = s.reclaimable_mb > 10 ? `存储 ${s.total_mb}MB (可清 ${s.reclaimable_mb}MB)` : `存储 ${s.total_mb}MB`;
+      if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
       btn.style.borderColor = s.total_mb > 500 ? '#f87171' : '';
       btn.style.color = s.total_mb > 500 ? '#dc2626' : '';
     }
@@ -3232,6 +3246,259 @@ async function refreshAll() {
   renderRuns();
   if (CURRENT_VIEW === 'analytics') renderAnalytics();
   refreshStorageBadge();
+  applyI18n();
+}
+
+// === Bilingual i18n Engine (ZH / EN) ===
+let CURRENT_LANG = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('lang');
+    if (q === 'en' || q === 'zh') { localStorage.setItem('rpt_lang', q); return q; }
+    return localStorage.getItem('rpt_lang') || 'zh';
+  } catch { return 'zh'; }
+})();
+
+const I18N_EXACT = {
+  '工作台': 'WORKSPACE',
+  '效能总览 (KPI)': 'KPI Overview',
+  'QA 效能总览 (KPI)': 'QA Analytics (KPI)',
+  '缺陷工单池': 'Defect Pool',
+  '录屏与批次': 'Runs & Video',
+  '录屏与测试批次': 'Test Runs & Recordings',
+  '0-Token 用例库': '0-Token Cases',
+  '0-Token 回放用例库': '0-Token Case Library',
+  '0-Token 回放用例': '0-Token Replay Cases',
+  '快速开始': 'Quick Start',
+  '快速开始与使用流程': 'Quick Start & Workflows',
+  '工作台总览': 'Console Overview',
+  '实机录屏取证 · 缺陷工单闭环 · 0-Token 确定性回归': 'Visual E2E Proof · Closed-Loop Defect Pool · 0-Token Deterministic Replay',
+  '复制 Harness 领单指令': 'Copy Claim Prompt',
+  '存储瘦身': 'Storage Prune',
+  '导出 Excel (含图)': 'Export Excel',
+  '刷新数据': 'Refresh',
+  '刷新': 'Refresh',
+  '待处理缺陷 (OPEN)': 'Open Defects (OPEN)',
+  '待修复或复测打回工单': 'Pending fix or bounced tickets',
+  '已核销闭环 (FIXED)': 'Verified & Closed (FIXED)',
+  '独立盲测 + F12 零报错通过': 'Blind-verified with 0 F12 errors',
+  '录屏测试批次': 'Recorded Test Runs',
+  '支持 MP4 / MOV / Trace 溯源': 'H.264 MP4 & visual trace proof',
+  '确定性回归脚本，零模型消耗': 'Deterministic scripts, 0 LLM tokens',
+  '缺陷闭环率 (FIXED / TOTAL)': 'Defect Closure Rate (FIXED / TOTAL)',
+  '首次盲测通过率': 'First-Pass Blind Verify Rate',
+  '一轮即过，无假修回炉': 'Passed R1 with zero fake-fix bounce',
+  '待进入自动复测阶段': 'Awaiting verification runs',
+  '误判 / 修复打回率': 'Bounce-Back Rate',
+  '视觉取证沉淀': 'Visual Proof Screenshots',
+  '缺陷严重级别分布': 'Defect Severity Distribution',
+  '端侧覆盖分布（Web / 终端）': 'Platform Coverage (Web / Terminal)',
+  'Web 浏览器': 'Web Browser',
+  '终端托管 (Terminal)': 'Managed Terminal',
+  '总批次': 'Total Runs',
+  '近 7 天缺陷发现与闭环趋势': '7-Day Discovery vs Closure Trend',
+  '蓝柱：新发现': 'Blue: Found',
+  '绿柱：已核销': 'Green: Closed',
+  '近期测试批次质量明细': 'Recent Test Runs Breakdown',
+  '批次 ID': 'Run ID',
+  '端侧': 'Target',
+  '关联工单': 'Linked Bugs',
+  '截图取证': 'Screenshots',
+  '录屏': 'Video',
+  '状态': 'Status',
+  '操作': 'Actions',
+  '已完成': 'Done',
+  '播放': 'Play',
+  '查看工单': 'View Bugs',
+  '暂无分级数据': 'No severity data',
+  '暂无测试批次': 'No test runs yet',
+  '缺陷工单': 'Defect Tickets',
+  '导出工单 ▾': 'Export ▾',
+  'Excel（内嵌实图）': 'Excel (Embedded PNGs)',
+  'CSV（含图链接）': 'CSV (Image Links)',
+  'JSON 原始数据': 'Raw JSON',
+  '派单设置': 'Dispatch Config',
+  'AI 自动修复派单配置': 'AI Auto-Fix Dispatch Settings',
+  '反重力 (Antigravity 自动领单)': 'Antigravity (Auto-Claim)',
+  '桌面端手动领单': 'Desktop Manual Claim',
+  '复制领单指令': 'Copy Claim Prompt',
+  '最新优先': 'Newest First',
+  '最早优先': 'Oldest First',
+  '仅看有录屏': 'Has Video Only',
+  '重置筛选': 'Reset Filters',
+  '派发修复': 'Dispatch Fix',
+  '取消派发': 'Cancel',
+  '复测': 'Verify',
+  '播放本批录屏': 'Play Video',
+  '看本批录屏': 'View Capture',
+  '打回': 'Bounce',
+  '删除': 'Delete',
+  '上一页': 'Prev',
+  '下一页': 'Next',
+  '暂无缺陷工单': 'No defect tickets yet',
+  '暂无匹配工单（可点击「重置筛选」查看全部）': 'No matching tickets (click Reset Filters to view all)',
+  '📥 导入向导': '📥 Import Case',
+  '慢速 (1.1s)': 'Slow (1.1s)',
+  '标准 (0.6s)': 'Normal (0.6s)',
+  '极速 (0.2s)': 'Fast (0.2s)',
+  '运行日志': 'Execution Logs',
+  '空闲': 'Idle',
+  '展开 / 折叠实时日志输出': 'Expand / Collapse Live Console Log',
+  '等待任务启动...': 'Waiting for task start...',
+  '0-Token 回放': '0-Token Replay',
+  '回放': 'Replay',
+  '静默': 'Headless',
+  '📤 导出向导': '📤 Export',
+  '■ 停止': '■ Stop',
+  '人工向导': 'QA Coach',
+  '导出分享包': 'Export Zip',
+  '方式一：单兵全自动闭环（让 Harness 直接调 rpt 技能跑完整个循环）': 'Mode 1: Solo Autonomous Closed Loop (Single Agent End-to-End)',
+  '适合单项目自测自修：给 Harness 发一句话，自动完成探索录屏、建单、修码、独立盲测验货，直到全部通过': 'Best for solo dev: one prompt drives visual exploration, ticket filing, code patching, and blind verification until all bugs pass.',
+  '推荐 · 全自动': 'Recommended · Full Auto',
+  '1. 发一句话': '1. Send Prompt',
+  '调用 rpt 技能': 'Invoke rpt skill',
+  '2. Scout 斥候': '2. Scout Explore',
+  'MP4 录屏 + F12 建单': '1080P MP4 + F12 filing',
+  '3. Hunter 猎人': '3. Hunter Fix',
+  '看实拍图修码构建': 'Patch code from proof',
+  '4. Inquisitor 裁判官': '4. Blind Verify',
+  '独立盲测 · 假修打回': '5 hard anti-slacking gates',
+  '5. FIXED 核销': '5. FIXED Closure',
+  '最多 3 轮防震荡': 'Max 3 bounce rounds',
+  '复制指令': 'Copy Prompt',
+  '方式二：分工流水线（测试入池，另一批 Harness 上看板领单修复）': 'Mode 2: Dev/QA Split Pipeline (Coding Agents Claim & Fix)',
+  '适合测试与研发分离、或多编码 Agent 并发修 Bug：测试先扫完入池，研发 Agent 循环抢单并触发自动复测': 'Best for parallel coding agents: QA files verified bugs into the pool; coding agents atomically claim, patch, and hand off for verification.',
+  '并发领单': 'Parallel Claim',
+  '1. 测试侧跑 rpt': '1. QA Runs RPT',
+  '录屏取证并写入工单池': 'Capture proof & file tickets',
+  '2. 原子领单': '2. Atomic Claim',
+  '3. 改码部署': '3. Patch & Deploy',
+  '4. 回调复测': '4. Handoff Queue',
+  '5. 核销 / 打回': '5. Pass / Bounce',
+  '未过自动退回队列': 'Auto-requeue on failure',
+  '一键复制 Harness 领单指令': 'Copy Coding Agent Claim Prompt',
+  '前往缺陷工单池': 'Open Defect Pool',
+  '方式三：QA 轮询值守（只测不改 · 斥候探查 + 裁判验收 · 一键导出验收包）': 'Mode 3: Independent QA Watch (Test-Only · Scout + Blind Verifier)',
+  '不改被测平台源码，专门开一个 QA 侧 Harness：一边按文档/探索录屏建单，一边轮询待验工单（VERIFYING）独立盲测验货或打回，随时一键导出带实图 Excel 与 MP4': 'Never touches app source code: runs visual exploration and polls VERIFYING tickets for independent blind verification, exporting Excel + MP4 bundles.',
+  '斥候 + 裁判 · 只测不改': 'Test-Only · Independent QA',
+  '1. 启动 QA Harness': '1. Start QA Watch',
+  '复制下方值守指令': 'Copy watch prompt below',
+  '2. Scout 斥候探查': '2. Scout Audit',
+  '1920×1080 录屏 + 建单入池': '1920×1080 capture & file',
+  '3. 轮询待验工单': '3. Poll VERIFYING',
+  'GET /api/bugs 盯 VERIFYING': 'Watch GET /api/bugs',
+  '4. Inquisitor 裁判': '4. Blind Verifier',
+  '目标页新图过门禁 / 打回': 'Fresh PNG gate / bounce',
+  '5. 一键导出交差': '5. Export Bundle',
+  'Excel(嵌图) + MP4 + 0-Token': 'Excel(PNG) + MP4 + JSON',
+  '复制 QA 值守指令': 'Copy QA Watch Prompt',
+  '前往录屏与批次导出': 'Open Runs & Export',
+  '直接下载全部工单 Excel(含图)': 'Download All Bugs Excel (PNGs)',
+  '终端托管（SSH / 部署脚本）同样适用': 'Managed Terminal Mode (CLI / SSH / K8s)',
+  '防爆盘与人工兜底机制': 'Anti-Bloat Storage & Human Override',
+  '加载中...': 'Loading...'
+};
+
+const I18N_PATTERNS = [
+  [/^全部 \((\d+)\)$/, 'All ($1)'],
+  [/^待处理 \((\d+)\)$/, 'Open ($1)'],
+  [/^处理中 \((\d+)\)$/, 'In Progress ($1)'],
+  [/^已核销 \((\d+)\)$/, 'Fixed ($1)'],
+  [/^已打回 \((\d+)\)$/, 'Bounced ($1)'],
+  [/^全部项目 \/ 站点 \((\d+)\)$/, 'All Projects / Sites ($1)'],
+  [/^全部测试批次 \((\d+) 批\)$/, 'All Test Runs ($1)'],
+  [/^(\d+) 条\/页$/, '$1 / page'],
+  [/^共 (\d+) 条 · 第 (\d+) \/ (\d+) 页$/, '$1 total · Page $2 / $3'],
+  [/^命中 (\d+) \/ 共 (\d+) 条 · 第 (\d+) \/ (\d+) 页$/, '$1 / $2 matched · Page $3 / $4'],
+  [/^已核销 (\d+) \/ 总计 (\d+) 条$/, '$1 closed / $2 total'],
+  [/^触发打回重做 (\d+) 条（上限 3 轮）$/, '$1 bounced (max 3 rounds)'],
+  [/^(\d+) 个录屏批次 · 待处理 (\d+) 条$/, '$1 runs · $2 open tickets'],
+  [/^(\d+) 条工单$/, '$1 tickets'],
+  [/^(\d+) 批次$/, '$1 runs'],
+  [/^(\d+) 批 \((\d+)%\)$/, '$1 runs ($2%)'],
+  [/^最近 (\d+) 批$/, 'Latest $1 runs'],
+  [/^(\d+) 步$/, '$1 steps'],
+  [/^存储 ([\d.]+MB) \(可清 ([\d.]+MB)\)$/, 'Storage $1'],
+  [/^存储 ([\d.]+MB)$/, 'Storage $1'],
+  [/^运行中 (\d+) 个任务$/, '$1 running'],
+  [/^工单 (\d+)$/, '$1 bugs'],
+  [/^截图取证：(\d+) 张$/, 'Screenshots: $1'],
+];
+
+function translateTextStr(s) {
+  const trimmed = s.trim();
+  if (!trimmed) return s;
+  if (I18N_EXACT[trimmed]) return s.replace(trimmed, I18N_EXACT[trimmed]);
+  for (const [re, rep] of I18N_PATTERNS) {
+    if (re.test(trimmed)) return s.replace(trimmed, trimmed.replace(re, rep));
+  }
+  return s;
+}
+
+function applyI18n() {
+  const isEn = CURRENT_LANG === 'en';
+  document.body.classList.toggle('lang-en', isEn);
+  const btn = document.getElementById('langToggleBtn');
+  if (btn) btn.textContent = isEn ? '中文' : 'EN';
+
+  // Translate placeholders
+  const phMap = {
+    '搜标题 / 现象 / URL / 批次 / 单号...': 'Search title / symptom / URL / run / ID...',
+    '关联代码仓库路径（可选）': 'Target repository path (optional)',
+  };
+  document.querySelectorAll('input[placeholder]').forEach(el => {
+    if (el._zhPh === undefined) el._zhPh = el.getAttribute('placeholder') || '';
+    el.setAttribute('placeholder', isEn ? (phMap[el._zhPh] || el._zhPh) : el._zhPh);
+  });
+
+  // Translate Mode 1 & Mode 3 copyable prompt boxes cleanly
+  const p1 = document.getElementById('promptMode1');
+  if (p1) {
+    if (!p1._zhOrig) p1._zhOrig = p1.textContent;
+    p1.textContent = isEn
+      ? 'Run a deep visual E2E audit on http://localhost:3000 using the rpt skill. Step-by-step real browser interaction & visual inspection only (no batch click scripts). File verified bugs with screenshots, patch them in this repo, and run independent blind verification.'
+      : p1._zhOrig;
+  }
+  const p3 = document.getElementById('promptMode3');
+  if (p3) {
+    if (!p3._zhOrig) p3._zhOrig = p3.textContent;
+    p3.textContent = isEn
+      ? 'Use the rpt skill in Test-Only QA Watch Mode (do not edit app source code): 1) Run 1920x1080 visual exploration on http://localhost:3000 and file bugs with red-box screenshots to http://127.0.0.1:39899; 2) Poll GET /api/bugs every 2m and independently verify VERIFYING tickets with fresh post-fix screenshots on target routes (stop when all terminal, 15m idle, or 60m cap).'
+      : p3._zhOrig;
+  }
+
+  // Walk text nodes (skip script/style/pre/code and ticket titles/actuals)
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+  let node;
+  while ((node = walker.nextNode())) {
+    const p = node.parentElement;
+    if (!p) continue;
+    const tag = p.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'PRE') continue;
+    if (p.id === 'langToggleBtn' || p.id === 'promptMode1' || p.id === 'promptMode3') continue;
+    const raw = node.nodeValue || '';
+    if (!raw.trim()) continue;
+    if (isEn) {
+      const translated = translateTextStr(raw);
+      if (translated !== raw) {
+        if (node._zhOrig === undefined) node._zhOrig = raw;
+        node.nodeValue = translated;
+      }
+    } else if (node._zhOrig !== undefined) {
+      node.nodeValue = node._zhOrig;
+    }
+  }
+}
+
+function toggleLang() {
+  CURRENT_LANG = CURRENT_LANG === 'en' ? 'zh' : 'en';
+  try { localStorage.setItem('rpt_lang', CURRENT_LANG); } catch {}
+  renderBugs();
+  renderCases();
+  renderRuns();
+  if (CURRENT_VIEW === 'analytics') renderAnalytics();
+  refreshStorageBadge();
+  switchView(CURRENT_VIEW);
+  applyI18n();
 }
 
 async function updateSlotCount() {
