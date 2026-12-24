@@ -9,7 +9,6 @@
 [![Release](https://img.shields.io/badge/Release-v1.0.0%20Stable-16a34a.svg)](https://github.com/acoustic-solver-lab/RPT/releases/tag/v1.0.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563eb.svg)](./LICENSE)
 [![Playwright](https://img.shields.io/badge/Viewport-1920%C3%971080%20Desktop-0ea5e9.svg)](https://playwright.dev/)
-[![Unity Branch](https://img.shields.io/badge/Branch-unity%20(3D%20Game)-4f46e5.svg)](https://github.com/acoustic-solver-lab/RPT/tree/unity)
 
 <br/>
 
@@ -100,10 +99,10 @@
 
 ---
 
-## 6. 快速开始 & 分支说明
+## 6. 快速开始
 
 ```powershell
-# 1. 拉取稳定版（Web / 终端默认 main 分支；Unity 3D 游戏版切 -b unity）
+# 1. 拉取稳定版
 git clone -b v1.0.0 https://github.com/acoustic-solver-lab/RPT.git
 cd RPT
 
@@ -111,7 +110,7 @@ cd RPT
 pip install -r requirements.txt openpyxl pillow imageio-ffmpeg
 playwright install chromium
 
-# 3. 启动企业控制台（Web/终端 :39899；unity 分支 :39900）
+# 3. 启动企业控制台（Web / 托管终端 :39899）
 py -3 scripts/dashboard.py --port 39899
 
 # 4. 或直接启动交互式人工测试向导
@@ -119,7 +118,6 @@ py -3 scripts/guide.py --case cases/orangehrm-57-benchmark.json
 ```
 
 - **Agent Skill**：将 [`skill/rpt`](./skill/rpt) 复制到本地 Skills 目录（如 `~/.agents/skills/rpt/`）即可被 Antigravity / DeepSeek Harness / Claude Code / Codex 直接调用。
-- **Unity 3D 游戏版**：切至 [**`unity` 分支**](https://github.com/acoustic-solver-lab/RPT/tree/unity)（Tag `v1.0.0-unity`，独立端口 `39900`，含 2D 战术雷达与 NTFS 零拷贝并发沙箱池）。
 
 ## License
 
