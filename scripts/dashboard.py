@@ -3978,118 +3978,122 @@ function toggleLang() {
 let GUIDE_TOUR_STEP = 0;
 const GUIDE_TOUR_STEPS = [
   {
-    gif: '/assets/tour-step1-start.gif',
+    imgZh: '/assets/usage-step1-setup.png',
+    imgEn: '/assets/usage-step1-setup-en.png',
     zh: {
-      short: '1. 复制指令一键开跑',
-      tag: 'STEP 1 / 4 · 复制指令启动测试',
-      title: '第一步：复制指令发给 AI，全自动拉起浏览器开测',
-      desc: '在「快速开始」找到下方「方式一：单兵全自动闭环」的指令框，点「复制指令」粘贴给你的 AI 助手（Antigravity / Claude Code / Codex），它会自动拉起 1920×1080 真实浏览器录屏探索并回传缺陷到本看板。',
+      short: '1. 本网页只是监控台',
+      tag: 'STEP 1 / 4 · 核心定位',
+      title: '先搞懂一件事：RPT 在 AI 对话框里用，本网页只是监控台',
+      desc: '平时不需要在这个网页里手动点测试。你只需要把 skill/rpt 放进 AI 编程工具（Antigravity / Claude Code / Codex / DeepSeek Harness），在聊天框里喊一声「用 rpt 测一下…」，本网页挂在旁边监工、看实拍图和录屏即可。',
       bullets: [
-        '无需提前手写任何测试脚本，一句话就能跑真机探索',
-        '也可以点右上角「复制 Harness 领单指令」让研发 AI 并发修单',
-        '全程 1080P 录屏 + F12 报错监听，自动沉淀结构化用例'
+        '发起干活：在你的 AI 对话框里发自然语言指令',
+        '背后执行：AI 自动调用 RPT 引擎拉起 1920×1080 真浏览器抓 Bug',
+        '本网页职责：实时监控进度、管工单状态、看 MP4 与一键导出 Excel'
       ],
-      ctaLabel: '立即复制开跑指令',
+      ctaLabel: '复制一步开跑指令',
       ctaAction: "copyTextById('promptMode1')"
     },
     en: {
-      short: '1. Copy Prompt & Run',
-      tag: 'STEP 1 / 4 · Launch with One Prompt',
-      title: 'Step 1: Copy One Prompt to Launch Autonomous Visual E2E',
-      desc: 'Scroll down to Mode 1, click "Copy Prompt", and paste it into your Coding Agent (Antigravity / Claude Code / Codex). RPT launches a 1920×1080 browser, explores the real UI, and streams verified bugs back to this console.',
+      short: '1. Console = Monitor',
+      tag: 'STEP 1 / 4 · Core Mental Model',
+      title: 'First Thing to Know: Command RPT in Your AI Chat, Monitor Here',
+      desc: 'You do not manually click tests in this web UI. Install skill/rpt in your Coding Agent (Antigravity / Claude Code / Codex), send one prompt in chat, and keep this console open purely to monitor progress, proof, and exports.',
       bullets: [
-        'Zero pre-written scripts — one prompt starts live E2E exploration',
-        'Or click "Copy Claim Prompt" on the top bar for parallel dev fixing',
-        'Auto-records 1080P MP4 + F12 console/HTTP errors + 4.7 KB action JSON'
+        'Where you act: Send plain prompts in your AI coding chat',
+        'Under the hood: Agent runs RPT real browser capture + F12 watch',
+        'This web UI: Monitor KPIs, inspect 1080P proof & MP4s, export Excel'
       ],
       ctaLabel: 'Copy Solo Loop Prompt',
       ctaAction: "copyTextById('promptMode1')"
     }
   },
   {
-    gif: '/assets/tour-step2-bugs.gif',
+    imgZh: '/assets/usage-step2-solo.png',
+    imgEn: '/assets/usage-step2-solo-en.png',
     zh: {
-      short: '2. 筛工单看实图与派修',
-      tag: 'STEP 2 / 4 · 缺陷工单池实战操作',
-      title: '第二步：按项目筛工单、放大看红框实图、一键派发修复',
-      desc: '点左侧「缺陷工单池」，用顶部的项目/站点下拉框或全文搜索快速锁定目标系统的缺陷；点缩略图直接放大看 1080P 实拍证据，确认后点「派发修复」或导出内嵌实图的 Excel 验收报告。',
+      short: '2. 单兵一句话测修闭环',
+      tag: 'STEP 2 / 4 · 最常用玩法',
+      title: '怎么用（玩法一）：给 AI 发一句话，自动「测 → 修 → 盲测验」',
+      desc: '刚写完功能或改完页面时，在 AI 聊天框复制下方「方式一」指令发出去。AI 会自己逛页面抓真 Bug、看红框图改源码、构建部署后重新进目标页拍新图通过 5 道反摆烂门禁，直到全部 FIXED。',
       bullets: [
-        '支持按项目站点、测试批次、状态、仅看有录屏多维组合秒搜',
-        '工单卡片并排对比「缺陷原图」与「修复后实拍图」，5 道硬门禁防摆烂',
-        '右上角「导出工单」一键生成内嵌真实图片的 Excel 直接交差'
+        '再也不用人工点页面、手动截图再贴回给 AI 改',
+        '5 道服务端硬门禁杜绝 AI 复用旧图或停在登录页假装过关',
+        '最多自动打回重修 3 轮，避免死循环烧 Token'
       ],
-      ctaLabel: '前往缺陷工单池',
-      ctaAction: "switchView('issues')"
+      ctaLabel: '复制方式一指令',
+      ctaAction: "copyTextById('promptMode1')"
     },
     en: {
-      short: '2. Filter Bugs & Proof',
-      tag: 'STEP 2 / 4 · Defect Pool Walkthrough',
-      title: 'Step 2: Filter by Project, Inspect 1080P Proof & Dispatch Fixes',
-      desc: 'Open "Defect Pool", filter by project/site or search any keyword, click thumbnails to inspect full 1080P visual proof, then dispatch to a coding agent or export an Excel report with embedded screenshots.',
+      short: '2. Solo Test-Fix Loop',
+      tag: 'STEP 2 / 4 · Most Popular Workflow',
+      title: 'Workflow 1: One Prompt Drives Explore → Fix → Blind Verify',
+      desc: 'Right after coding a feature, paste Mode 1 prompt into your AI chat. The agent explores the live UI, patches real bugs from red-box screenshots, and must submit fresh post-fix proof through 5 anti-slacking gates.',
       bullets: [
-        'Multi-filter by project site, test run, status, or video availability',
-        'Side-by-side Before / After proof enforced by 5 anti-slacking gates',
-        '1-click Excel export with real screenshots embedded inside cells'
+        'No more manual clicking and pasting screenshots back to AI',
+        '5 server-side gates block reused images or /login slacking',
+        'Caps bounce-backs at 3 rounds to prevent token spin'
       ],
-      ctaLabel: 'Open Defect Pool',
-      ctaAction: "switchView('issues')"
+      ctaLabel: 'Copy Mode 1 Prompt',
+      ctaAction: "copyTextById('promptMode1')"
     }
   },
   {
-    gif: '/assets/tour-step3-runs.gif',
+    imgZh: '/assets/usage-step3-team.png',
+    imgEn: '/assets/usage-step3-team-en.png',
     zh: {
-      short: '3. 搜历史视频与播放',
-      tag: 'STEP 3 / 4 · 录屏与批次检索播放',
-      title: '第三步：在「录屏与批次」搜关键词秒找视频、点星置顶与播放',
-      desc: '点左侧「录屏与批次」，输入关键词（如 YOLO、OrangeHRM）或勾选「仅看有视频」即可秒找历史录屏；每条卡片直显视频大小（MB），点左侧 ☆ 收藏置顶，点「播放录屏」在线看或直接下载 MP4。',
+      short: '3. 双 AI 分工防摆烂',
+      tag: 'STEP 3 / 4 · 团队 / 大项目玩法',
+      title: '还能怎么用（玩法二）：拆成「QA 值守 AI」+「多个研发 AI」并行',
+      desc: '怕单个 AI 既当运动员又当裁判？开一个 QA AI（复制下方方式三）只管测和独立盲验，再开 1 到多个研发 AI（复制方式二领单指令）并发抢单修码。本网页就是中央调度台，严禁研发自批通过。',
       bullets: [
-        '支持按批次名、站点及关联工单全文搜索全部历史视频',
-        '直接显示每段视频体积（MB/KB），重要演示视频一键星标置顶',
-        '顶部「存储瘦身」可安全清理超大 trace.zip 与冗余图，不删 MP4'
+        '多个研发 AI 通过 GET /api/bugs/next 原子抢单，绝不撞车',
+        'QA AI 每 2 分钟轮询 VERIFYING 工单，假修直接打回 STILL_BROKEN',
+        '内置三层自动停机（全终态 / 15 分钟空闲 / 60 分钟上限），不空转'
       ],
-      ctaLabel: '前往录屏与批次',
-      ctaAction: "switchView('runs')"
+      ctaLabel: '复制研发领单指令',
+      ctaAction: "copyDshDesktopPrompt()"
     },
     en: {
-      short: '3. Search & Play Video',
-      tag: 'STEP 3 / 4 · Recordings & Playback',
-      title: 'Step 3: Search Any Historical Recording, Pin Favorites & Play MP4',
-      desc: 'Open "Runs & Video", search by keyword (e.g. YOLO) or toggle "Has Video Only" to locate any recording instantly. Every card shows exact video size, supports star-pinning, and plays 1080P MP4 inline.',
+      short: '3. Split Dev/QA Agents',
+      tag: 'STEP 3 / 4 · Parallel Multi-Agent Mode',
+      title: 'Workflow 2: Run Independent QA Watch + Parallel Coding Agents',
+      desc: 'Prevent self-grading completely: launch one QA Watch agent (Mode 3) to test and blind-verify, plus 1..N coding agents (Mode 2) claiming bugs atomically. This console enforces strict role separation.',
       bullets: [
-        'Full-text search across run names, sites, and linked bug titles',
-        'Displays exact MP4/WebM file size and lets you star-pin key demos',
-        'Top "Storage Prune" safely removes bloated traces while keeping MP4s'
+        'Atomic ticket claiming via GET /api/bugs/next — zero collisions',
+        'QA polls VERIFYING tickets every 2m and bounces fake fixes',
+        '3-tier auto-stop (all terminal / 15m idle / 60m cap) prevents spin'
       ],
-      ctaLabel: 'Open Runs & Video',
-      ctaAction: "switchView('runs')"
+      ctaLabel: 'Copy Dev Claim Prompt',
+      ctaAction: "copyDshDesktopPrompt()"
     }
   },
   {
-    gif: '/assets/tour-step4-cases.gif',
+    imgZh: '/assets/usage-step4-more.png',
+    imgEn: '/assets/usage-step4-more-en.png',
     zh: {
-      short: '4. 0-Token 回放与向导',
-      tag: 'STEP 4 / 4 · 0-Token 用例库与人工向导',
-      title: '第四步：在「0-Token 用例库」收藏用例，一键回放或拉起人工向导',
-      desc: '点左侧「0-Token 用例库」，点 ☆ 收藏常用核心用例自动置顶；发版回归点「回放」零大模型消耗重跑一遍，新人测试或客户 UAT 点「人工向导」拉起红框带教浏览器一步步跟着点。',
+      short: '4. 回归 / 带教 / 终端 / 交付',
+      tag: 'STEP 4 / 4 · 衍生与跨端玩法',
+      title: '还能怎么用（玩法三）：0-Token 回归、人工带教、测终端与一键交差',
+      desc: '除了自动测修 Web，AI 探索一次留下的 ~4.7 KB 剧本还能反复复用：零消耗发版回归、一键拉起红框「人工向导」带教新人或客户 UAT、导出嵌图 Excel + MP4 直接交差，甚至托管终端跑 SSH/部署脚本。',
       bullets: [
-        '每份用例仅 ~4.7 KB JSON，可入 Git，随时重拍出 1080P 视频',
-        '支持「回放（可见）」「静默（后台）」和「人工向导（红框带教）」',
-        '支持「导出向导」打包分享给同事或客户，对方免配置直接跑'
+        '0-Token 回归：平时放心删旧视频，需要时 28 秒重拍出一样的 1080P MP4',
+        '人工测试向导：带教浏览器红框指引 +「替我执行」+ 导出便携包分享他人',
+        '跨端覆盖：Web 浏览器、托管终端（SSH/部署脚本）与 Unity 3D（unity 分支）'
       ],
-      ctaLabel: '前往 0-Token 用例库',
+      ctaLabel: '去看看已沉淀用例库',
       ctaAction: "switchView('cases')"
     },
     en: {
-      short: '4. 0-Token & QA Coach',
-      tag: 'STEP 4 / 4 · Case Library & Guided Coach',
-      title: 'Step 4: Star Core Cases for 0-Token Replay or Guided Manual QA',
-      desc: 'Open "0-Token Cases", star your core workflows to pin them to the top. Click "Replay" for zero-token deterministic regression, or click "QA Coach" to launch a step-by-step red-spotlight browser guide.',
+      short: '4. Replay / Coach / CLI',
+      tag: 'STEP 4 / 4 · Reuse & Cross-Platform',
+      title: 'Workflow 3: 0-Token Replay, Guided Coach, CLI/SSH & Client Bundles',
+      desc: 'Every AI run leaves a ~4.7 KB script you can reuse endlessly: 0-token release regressions, interactive Manual QA Coach for onboarding/UAT, 1-click Excel+MP4 client bundles, plus managed CLI/SSH and Unity 3D testing.',
       bullets: [
-        'Each case is a ~4.7 KB Git-friendly JSON that re-shoots 1080P video anytime',
-        '1-click Headed Replay, Headless CI Replay, or Interactive QA Coach',
-        'Export portable guide bundles to share with teammates or clients'
+        '0-Token Replay: delete old videos freely and re-shoot 1080P MP4 in 28s',
+        'Guided Manual Coach: red spotlight + Auto-Execute + portable zip export',
+        'Cross-platform: Web UI, Managed Terminal (CLI/SSH), and Unity 3D branch'
       ],
-      ctaLabel: 'Open 0-Token Cases',
+      ctaLabel: 'Browse 0-Token Cases',
       ctaAction: "switchView('cases')"
     }
   }
@@ -4105,6 +4109,7 @@ function renderGuideTour() {
   if (!host) return;
   const isEn = CURRENT_LANG === 'en';
   const cur = GUIDE_TOUR_STEPS[GUIDE_TOUR_STEP];
+  const imgSrc = isEn ? cur.imgEn : cur.imgZh;
   const t = isEn ? cur.en : cur.zh;
   const isFirst = GUIDE_TOUR_STEP === 0;
   const isLast = GUIDE_TOUR_STEP === GUIDE_TOUR_STEPS.length - 1;
@@ -4121,16 +4126,15 @@ function renderGuideTour() {
   host.innerHTML = `
     <div class="card-head" style="margin-bottom:12px;">
       <div>
-        <h2 class="card-title">${isEn ? 'Interactive 4-Step Walkthrough (Watch & Follow)' : '交互式 4 步上手引导（看动图一步步学用 RPT）'}</h2>
-        <div class="card-desc">${isEn ? 'Follow the 4 live recordings below to master RPT in 2 minutes' : '照着下面 4 段真机动图依次点「下一步」，2 分钟上手完整用法'}</div>
+        <h2 class="card-title">${isEn ? 'How RPT Actually Works (4-Step Usage Guide)' : 'RPT 真实用法 4 步图解（在 AI 里怎么用 · 还能怎么用）'}</h2>
+        <div class="card-desc">${isEn ? 'This web console is your monitor & evidence vault — follow the 4 steps below to see how to drive RPT from your AI chat' : '本网页只是监控台与证据库——依次点「下一步」，2 分钟看懂怎么在 AI 对话框里驱动 RPT'}</div>
       </div>
       <span class="badge b-info">${GUIDE_TOUR_STEP + 1} / ${GUIDE_TOUR_STEPS.length}</span>
     </div>
     <div class="tour-stepper">${pillsHtml}</div>
     <div class="tour-stage">
       <div class="tour-media">
-        <span class="tour-media-tag">${escHtml(t.tag)}</span>
-        <img src="${cur.gif}" alt="${escHtml(t.title)}" onclick="openImgModal('${cur.gif}', '${escHtml(t.title)}')" title="${isEn ? 'Click to zoom' : '点击放大观看动图'}" />
+        <img src="${imgSrc}" alt="${escHtml(t.title)}" onclick="openImgModal('${imgSrc}', '${escHtml(t.title)}')" title="${isEn ? 'Click to zoom' : '点击放大看高清图解'}" />
       </div>
       <div class="tour-body">
         <div>
