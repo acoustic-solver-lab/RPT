@@ -176,10 +176,81 @@ def list_cases():
     return items
 
 
+def _infer_run_context(run_id: str, case_name: str, report: dict | None, matched_bugs: list[dict], cases_url_map: dict[str, str]) -> tuple[str, str]:
+    """Infer (project_name, login_url) for a recording run from report, case JSON, linked bugs, or name heuristics."""
+    rep = report or {}
+    login_url = str(rep.get("base_url") or rep.get("start_url") or rep.get("url") or "").strip()
+    if not login_url:
+        for res in (rep.get("results") or []):
+            u = str(res.get("url") or "").strip()
+            if u.startswith("http"):
+                login_url = u
+                break
+    if not login_url:
+        rid_l = (run_id or "").lower()
+        cname_l = (case_name or "").lower()
+        for ckey, curl in cases_url_map.items():
+            if ckey and (ckey in rid_l or ckey in cname_l):
+                login_url = curl
+                break
+    if not login_url:
+        for b in matched_bugs:
+            u = str(b.get("url") or "").strip()
+            if u.startswith("http"):
+                p = urllib.parse.urlparse(u)
+                login_url = f"{p.scheme}://{p.netloc}" if p.netloc else u
+                break
+
+    project = str(rep.get("project") or "").strip()
+    if not project:
+        for b in matched_bugs:
+            ctx = b.get("context") or {}
+            if isinstance(ctx, dict) and ctx.get("project"):
+                project = str(ctx["project"]).strip()
+                break
+    hay = f"{run_id} {case_name} {login_url}".lower()
+    if not login_url:
+        if "zhimo" in hay or "dsw" in hay or "paratera" in hay:
+            login_url = "https://train.stg.paratera.com/"
+        elif "calt" in hay or "paragateway" in hay or "pgw" in hay:
+            login_url = "http://36.103.177.150:9000/login"
+        elif "aero" in hay or "8010" in hay or "119" in hay:
+            login_url = "http://127.0.0.1:28010/"
+    if not project:
+        if "calt" in hay or "paragateway" in hay or ":9000" in hay or "pgw" in hay:
+            project = "CALT K8s · ParaGateway 网关与智模双平台"
+        elif "zhimo" in hay or "train.stg.paratera.com" in hay or "dsw" in hay:
+            project = "智模训推平台（Paratera AI Platform）"
+        elif "aero" in hay or "119" in hay or "28010" in hay or "8010" in hay:
+            project = "声学智能体平台（119 候选）"
+        elif "unity" in hay:
+            project = "Unity 视觉测试项目"
+        elif login_url.startswith("http"):
+            project = urllib.parse.urlparse(login_url).netloc or case_name
+        else:
+            project = case_name or run_id
+    return project, login_url
+
+
 def list_runs():
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     all_bugs = load_bugs()
     run_favs = load_run_favorites()
+    cases_url_map: dict[str, str] = {}
+    if CASES_DIR.exists():
+        for cp in CASES_DIR.glob("*.json"):
+            try:
+                cd = json.loads(cp.read_text(encoding="utf-8-sig"))
+                bu = str(cd.get("base_url") or "").strip()
+                if not bu:
+                    for st in (cd.get("steps") or []):
+                        if str(st.get("url") or "").startswith("http"):
+                            bu = str(st["url"]).strip()
+                            break
+                if bu:
+                    cases_url_map[cp.stem.lower()] = bu
+            except Exception:
+                pass
     items = []
     for d in sorted([x for x in RUNS_DIR.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:200]:
         trace = d / "trace.zip"
@@ -212,15 +283,28 @@ def list_runs():
         vid_ext = videos[0].suffix.lstrip(".") if videos else "mp4"
         vid_bytes = videos[0].stat().st_size if videos else 0
         vid_mb = round(vid_bytes / (1024 * 1024), 2) if vid_bytes else 0
-        run_bugs_cnt = sum(
-            1 for b in all_bugs
-            if b.get("run_id") == d.name or (d.name and d.name in str(b.get("screenshot", "")))
-        )
+        rep_bug_id = str(report.get("bug_id", "") if report else "").strip()
+        matched_bugs = [
+            b for b in all_bugs
+            if b.get("run_id") == d.name
+            or (d.name and d.name in str(b.get("screenshot", "")))
+            or (rep_bug_id and b.get("id") == rep_bug_id)
+        ]
+        run_bugs_cnt = len(matched_bugs)
+        case_title = report.get("case", d.name) if report else d.name
+        project_name, login_url = _infer_run_context(d.name, case_title, report, matched_bugs, cases_url_map)
+        linked_bugs = [
+            {"id": b.get("id", ""), "title": b.get("title", ""), "status": b.get("status", "OPEN")}
+            for b in matched_bugs[:8]
+        ]
         items.append({
             "id": d.name,
-            "case": report.get("case", d.name) if report else d.name,
+            "case": case_title,
+            "project": project_name,
+            "login_url": login_url,
+            "linked_bugs": linked_bugs,
             "target_type": target_type,
-            "bug_id": report.get("bug_id", "") if report else "",
+            "bug_id": rep_bug_id,
             "fixed": report.get("fixed") if report else None,
             "has_trace": trace.exists(),
             "has_unity_trace": unity_trace.exists() and unity_trace.stat().st_size > 0,
@@ -1840,6 +1924,24 @@ HTML_PAGE = r"""<!doctype html>
   .pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; font-size: 12px; color: var(--muted); }
   .pager .btns { gap: 6px; }
   .pager button { padding: 4px 10px; font-size: 12px; }
+  .tour-stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .tour-pill { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; cursor: pointer; text-align: left; transition: all .15s; }
+  .tour-pill:hover { border-color: #93c5fd; background: #eff6ff; }
+  .tour-pill.active { border-color: var(--primary); background: #eff6ff; box-shadow: 0 0 0 1px rgba(37,99,235,.18); }
+  .tour-pill.done { border-color: #bbf7d0; background: #f0fdf4; }
+  .tour-num { width: 22px; height: 22px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; background: #e2e8f0; color: #475569; }
+  .tour-pill.active .tour-num { background: var(--primary); color: #fff; }
+  .tour-pill.done .tour-num { background: var(--ok); color: #fff; }
+  .tour-stage { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+  .tour-media { background: #0f172a; border-radius: 10px; border: 1px solid var(--border); overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 290px; position: relative; }
+  .tour-media img { width: 100%; height: auto; max-height: 360px; object-fit: contain; display: block; cursor: zoom-in; }
+  .tour-media-tag { position: absolute; left: 10px; top: 10px; background: rgba(15,23,42,.82); color: #f8fafc; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); }
+  .tour-body { display: flex; flex-direction: column; justify-content: space-between; background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+  .tour-body h3 { margin: 0 0 8px; font-size: 16px; color: var(--text); }
+  .tour-body p { margin: 0 0 12px; font-size: 13px; color: var(--text-sec); line-height: 1.6; }
+  .tour-bullets { margin: 0 0 14px; padding-left: 18px; font-size: 12.5px; color: var(--text); line-height: 1.7; }
+  .tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+  @media (max-width: 1100px) { .tour-stage { grid-template-columns: 1fr; } .tour-stepper { grid-template-columns: repeat(2, 1fr); } }
   .hidden-section { display: none !important; }
 
   @media (max-width: 1100px) {
@@ -1869,6 +1971,12 @@ HTML_PAGE = r"""<!doctype html>
           效能总览 (KPI)
         </span>
       </button>
+      <button class="nav-item" id="navGuide" onclick="switchView('guide')">
+        <span class="nav-left">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          快速开始
+        </span>
+      </button>
       <button class="nav-item" id="navIssues" onclick="switchView('issues')">
         <span class="nav-left">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -1889,12 +1997,6 @@ HTML_PAGE = r"""<!doctype html>
           0-Token 用例库
         </span>
         <span class="nav-cnt" id="navCntCases">0</span>
-      </button>
-      <button class="nav-item" id="navGuide" onclick="switchView('guide')">
-        <span class="nav-left">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-          快速开始
-        </span>
       </button>
     </div>
 
@@ -1947,6 +2049,7 @@ HTML_PAGE = r"""<!doctype html>
 
       <!-- QUICK START GUIDE VIEW -->
       <div id="viewGuide" class="hidden-section">
+        <div class="card" id="guideTourCard"></div>
         <div class="card">
           <div class="card-head">
             <div>
@@ -2222,6 +2325,7 @@ HTML_PAGE = r"""<!doctype html>
     </div>
   </div>
   <video id="modalVideo" controls autoplay playsinline></video>
+  <div id="videoMetaBar" style="width:min(1120px,94vw);margin-top:10px;background:rgba(15,23,42,0.88);border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:10px 14px;color:#e2e8f0;font-size:12.5px;line-height:1.6;"></div>
 </div>
 
 <!-- Screenshot Lightbox Modal -->
@@ -2384,6 +2488,8 @@ function switchView(view) {
     grid.classList.add('hidden-section');
     kpiStrip.classList.add('hidden-section');
     if (guideView) guideView.classList.remove('hidden-section');
+    if (typeof renderGuideTour === 'function') renderGuideTour();
+    if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
     return;
   } else if (view === 'issues') {
     colL.classList.add('hidden-section');
@@ -2637,6 +2743,33 @@ function openVideo(src, title, fname, ext) {
   const dlw = document.getElementById('videoDownloadWebmBtn');
   const titleEl = document.getElementById('videoTitle');
   titleEl.textContent = title;
+  const metaBar = document.getElementById('videoMetaBar');
+  if (metaBar) {
+    const runObj = (ALL_RUNS_CACHE || []).find(x => x.id === fname);
+    if (runObj) {
+      const proj = escHtml(runObj.project || runObj.case || '-');
+      const lurl = runObj.login_url || '';
+      const urlHtml = lurl ? `<a href="${escHtml(lurl)}" target="_blank" style="color:#38bdf8;text-decoration:underline;">${escHtml(lurl)}</a>` : '<span style="color:#94a3b8;">未记录</span>';
+      const lbugs = (runObj.linked_bugs && runObj.linked_bugs.length) ? runObj.linked_bugs : getBugsForRun(runObj.id);
+      const bugsHtml = lbugs.length
+        ? lbugs.slice(0, 5).map(b => {
+            const ok = b.status === 'FIXED';
+            const stTag = ok ? '<span style="background:#16a34a;color:#fff;padding:1px 6px;border-radius:4px;font-size:11px;margin-right:4px;">已修复</span>' : `<span style="background:#dc2626;color:#fff;padding:1px 6px;border-radius:4px;font-size:11px;margin-right:4px;">${escHtml(b.status || 'OPEN')}</span>`;
+            return `<span style="display:inline-flex;align-items:center;margin:2px 10px 2px 0;">${stTag}<span style="color:#f8fafc;">${escHtml(b.id)} ${escHtml(b.title)}</span></span>`;
+          }).join('')
+        : '<span style="color:#94a3b8;">无关联缺陷工单（常规巡检/演示录屏）</span>';
+      metaBar.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:4px;">
+          <span><strong style="color:#94a3b8;">所属项目：</strong><span style="color:#f8fafc;font-weight:600;">${proj}</span></span>
+          <span><strong style="color:#94a3b8;">登录/测试地址：</strong>${urlHtml}</span>
+          ${runObj.bug_id ? `<span><strong style="color:#94a3b8;">复测工单：</strong><span style="color:#86efac;font-weight:600;">${escHtml(runObj.bug_id)}</span></span>` : ''}
+        </div>
+        <div><strong style="color:#94a3b8;">关联/修复工单：</strong>${bugsHtml}</div>`;
+      metaBar.style.display = 'block';
+    } else {
+      metaBar.style.display = 'none';
+    }
+  }
   const mp4FallbackUrl = '/api/runs/download-video?run=' + encodeURIComponent(fname || '') + '&fmt=mp4';
   if (dl) {
     dl.href = mp4FallbackUrl;
@@ -2664,6 +2797,33 @@ function openVideo(src, title, fname, ext) {
   };
   v.onloadeddata = () => {
     titleEl.textContent = title;
+  const metaBar = document.getElementById('videoMetaBar');
+  if (metaBar) {
+    const runObj = (ALL_RUNS_CACHE || []).find(x => x.id === fname);
+    if (runObj) {
+      const proj = escHtml(runObj.project || runObj.case || '-');
+      const lurl = runObj.login_url || '';
+      const urlHtml = lurl ? `<a href="${escHtml(lurl)}" target="_blank" style="color:#38bdf8;text-decoration:underline;">${escHtml(lurl)}</a>` : '<span style="color:#94a3b8;">未记录</span>';
+      const lbugs = (runObj.linked_bugs && runObj.linked_bugs.length) ? runObj.linked_bugs : getBugsForRun(runObj.id);
+      const bugsHtml = lbugs.length
+        ? lbugs.slice(0, 5).map(b => {
+            const ok = b.status === 'FIXED';
+            const stTag = ok ? '<span style="background:#16a34a;color:#fff;padding:1px 6px;border-radius:4px;font-size:11px;margin-right:4px;">已修复</span>' : `<span style="background:#dc2626;color:#fff;padding:1px 6px;border-radius:4px;font-size:11px;margin-right:4px;">${escHtml(b.status || 'OPEN')}</span>`;
+            return `<span style="display:inline-flex;align-items:center;margin:2px 10px 2px 0;">${stTag}<span style="color:#f8fafc;">${escHtml(b.id)} ${escHtml(b.title)}</span></span>`;
+          }).join('')
+        : '<span style="color:#94a3b8;">无关联缺陷工单（常规巡检/演示录屏）</span>';
+      metaBar.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:4px;">
+          <span><strong style="color:#94a3b8;">所属项目：</strong><span style="color:#f8fafc;font-weight:600;">${proj}</span></span>
+          <span><strong style="color:#94a3b8;">登录/测试地址：</strong>${urlHtml}</span>
+          ${runObj.bug_id ? `<span><strong style="color:#94a3b8;">复测工单：</strong><span style="color:#86efac;font-weight:600;">${escHtml(runObj.bug_id)}</span></span>` : ''}
+        </div>
+        <div><strong style="color:#94a3b8;">关联/修复工单：</strong>${bugsHtml}</div>`;
+      metaBar.style.display = 'block';
+    } else {
+      metaBar.style.display = 'none';
+    }
+  }
   };
   v.src = src;
   v.load();
@@ -3176,7 +3336,7 @@ function renderRuns() {
     if (RUN_TARGET !== 'ALL' && t !== RUN_TARGET) return false;
     if (kw) {
       const bugText = runBugs.map(b => `${b.title || ''} ${b.url || ''} ${b.id || ''}`).join(' ');
-      const hay = `${r.id || ''} ${r.case || ''} ${r.video || ''} ${bugText}`.toLowerCase();
+      const hay = `${r.id || ''} ${r.case || ''} ${r.project || ''} ${r.login_url || ''} ${r.bug_id || ''} ${r.video || ''} ${bugText}`.toLowerCase();
       if (!hay.includes(kw)) return false;
     }
     return true;
@@ -3238,6 +3398,24 @@ function renderRuns() {
       <div class="meta">
         <span>截图取证：${r.shots.length} 张</span>
         <span>${isTerm ? ('执行命令：' + (r.steps_done || 0) + ' 条') : (r.has_trace ? '含 Playwright Trace' : '无 Trace')}</span>
+      </div>
+      <div style="margin:6px 0 8px;padding:7px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#334155;">
+        <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+          <span><strong style="color:#64748b;">📁 项目：</strong><span style="color:#0f172a;font-weight:600;">${escHtml(r.project || r.case || '-')}</span></span>
+          <span><strong style="color:#64748b;">🔗 登录地址：</strong>${r.login_url ? `<a href="${escHtml(r.login_url)}" target="_blank" style="color:#2563eb;text-decoration:underline;word-break:break-all;">${escHtml(r.login_url)}</a>` : '<span style="color:#94a3b8;">未记录</span>'}</span>
+        </div>
+        ${(() => {
+          const lbugs = (r.linked_bugs && r.linked_bugs.length) ? r.linked_bugs : runBugs;
+          if (!lbugs.length) return '';
+          const tags = lbugs.slice(0, 3).map(b => {
+            const isFixed = b.status === 'FIXED';
+            const cls = isFixed ? 'background:#dcfce7;color:#166534;border:1px solid #86efac;' : 'background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;';
+            const stLbl = isFixed ? '已修复' : escHtml(b.status || 'OPEN');
+            return `<span style="display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:5px;font-size:11.5px;${cls}">${stLbl} · ${escHtml(b.id)} ${escHtml((b.title || '').slice(0, 28))}</span>`;
+          }).join(' ');
+          const more = lbugs.length > 3 ? `<span style="color:#64748b;font-size:11.5px;margin-left:4px;">+${lbugs.length - 3} 条</span>` : '';
+          return `<div style="margin-top:5px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;"><strong style="color:#64748b;">🛠 关联/修复工单：</strong>${tags}${more}</div>`;
+        })()}
       </div>
       <div class="btns">
         ${vidUrl ? (isWebp
@@ -3764,9 +3942,187 @@ function toggleLang() {
   renderCases();
   renderRuns();
   if (CURRENT_VIEW === 'analytics') renderAnalytics();
+  if (CURRENT_VIEW === 'guide' && typeof renderGuideTour === 'function') renderGuideTour();
   refreshStorageBadge();
   switchView(CURRENT_VIEW);
   applyI18n();
+}
+
+// === Step-by-Step Animated Walkthrough inside Quick Start ===
+let GUIDE_TOUR_STEP = 0;
+const GUIDE_TOUR_STEPS = [
+  {
+    gif: '/assets/demo-saucedemo-bugs.gif',
+    zh: {
+      short: '1. AI 实机抓 Bug',
+      tag: 'STEP 1 / 4 · Visual E2E 探索',
+      title: '第一步：让 AI 像真人一样逛页面、看图抓 Bug',
+      desc: '把一句指令发给你的 Coding Agent（如 Antigravity / Claude Code / Codex），RPT 会拉起 1920×1080 真实浏览器，边操作边看图、盯 F12 报错，遇到缺陷用红框高亮定格并自动录成 MP4。',
+      bullets: [
+        '无需提前手写任何测试脚本，直接测真实业务页面',
+        '顶部冰蓝提示条全程播报当前操作，红框精准圈出缺陷位置',
+        '自动保存结构化动作日志（仅数 KB）与紧凑 H.264 MP4'
+      ],
+      ctaLabel: '复制一步开跑指令',
+      ctaAction: "copyTextById('promptMode1')"
+    },
+    en: {
+      short: '1. Visual E2E Hunt',
+      tag: 'STEP 1 / 4 · Visual E2E Exploration',
+      title: 'Step 1: Let AI Explore Real Pages & Catch Bugs Visually',
+      desc: 'Send one prompt to your Coding Agent (Antigravity / Claude Code / Codex). RPT launches a 1920×1080 browser, inspects screenshots + F12 errors step by step, spotlights defects with a red box, and records a compact MP4.',
+      bullets: [
+        'Zero pre-written scripts needed — explores live UI directly',
+        'Live HUD narrates every step and highlights bugs on video',
+        'Saves a ~4.7 KB structured action JSON alongside 1080P MP4'
+      ],
+      ctaLabel: 'Copy Solo Loop Prompt',
+      ctaAction: "copyTextById('promptMode1')"
+    }
+  },
+  {
+    gif: '/assets/demo-console.gif',
+    zh: {
+      short: '2. 看板派单与反摆烂验收',
+      tag: 'STEP 2 / 4 · TestOps 闭环治理',
+      title: '第二步：在控制台按项目查工单、派发修复并卡死门禁',
+      desc: '所有缺陷自动汇入「缺陷工单池」，支持按项目站点、测试批次和全文搜索秒查。研发 Agent 原子领单修码后，必须由独立 QA 拍新实图通过 5 道服务端反摆烂门禁才能核销。',
+      bullets: [
+        '工单卡片并排对比「缺陷原图」与「修复后实拍图」',
+        '5 道硬门禁严禁复用旧图、严禁停在登录页假装过关',
+        '一键导出内嵌真实截图的 Excel 验收报告直接交差'
+      ],
+      ctaLabel: '前往缺陷工单池',
+      ctaAction: "switchView('issues')"
+    },
+    en: {
+      short: '2. Pool & Verify Gates',
+      tag: 'STEP 2 / 4 · Closed-Loop Governance',
+      title: 'Step 2: Triage Defects, Dispatch Fixes & Enforce 5 Hard Gates',
+      desc: 'Every bug lands in the Defect Pool with site, run, and full-text filters. Coding agents claim tickets atomically, while independent QA must submit fresh post-fix screenshots to pass 5 anti-slacking gates.',
+      bullets: [
+        'Side-by-side Before / After real screenshot comparison',
+        'Blocks reused shots, missing proof, or /login page slacking',
+        '1-click Excel export with real screenshots embedded in cells'
+      ],
+      ctaLabel: 'Open Defect Pool',
+      ctaAction: "switchView('issues')"
+    }
+  },
+  {
+    gif: '/assets/demo-orangehrm.gif',
+    zh: {
+      short: '3. 0-Token 高速回归',
+      tag: 'STEP 3 / 4 · 0-Token 确定性回放',
+      title: '第三步：用 4.7 KB 剧本 0-Token 回归，随时重拍视频防爆盘',
+      desc: 'AI 跑过一次就会自动沉淀到「0-Token 用例库」。后续发版回归完全不花大模型 Token，28 秒确定性重跑一遍；平时放心删掉旧视频腾硬盘，需要交差时随时重拍出一样的 1080P MP4。',
+      bullets: [
+        '1,000 份结构化剧本总共不到 5 MB，可直接入 Git 版本管理',
+        '点星收藏常用核心用例，自动置顶一键可见/静默回放',
+        '顶部「存储瘦身」一键清理 trace.zip 与冗余图，永不爆盘'
+      ],
+      ctaLabel: '前往 0-Token 用例库',
+      ctaAction: "switchView('cases')"
+    },
+    en: {
+      short: '3. 0-Token Replay',
+      tag: 'STEP 3 / 4 · Deterministic Regression',
+      title: 'Step 3: Replay at 0 Tokens & Re-Shoot 1080P Video On Demand',
+      desc: 'Every exploration is saved to the 0-Token Case Library. Run deterministic regressions with zero LLM cost; safely delete old videos anytime and re-shoot identical 1080P MP4 proof in seconds.',
+      bullets: [
+        '1,000 action scripts take < 5 MB and live cleanly in Git',
+        'Star & pin frequent cases for 1-click headed/headless replay',
+        '1-click Storage Prune cleans bloated traces without losing proof'
+      ],
+      ctaLabel: 'Open 0-Token Cases',
+      ctaAction: "switchView('cases')"
+    }
+  },
+  {
+    gif: '/assets/demo-guide.gif',
+    zh: {
+      short: '4. 交互式人工向导',
+      tag: 'STEP 4 / 4 · 衍生功能 Guided QA Coach',
+      title: '第四步：一键变身「人工测试向导」，带教新人与客户 UAT',
+      desc: '在用例库里点「人工向导」，浏览器顶部会出现跨页持久化的冰蓝向导栏和脉冲红框，一步步教真人怎么点；嫌填表麻烦还能点「替我执行」，遇到异常当场一键截图建单。',
+      bullets: [
+        '每一步自动红框聚光灯提示「点这里 / 填这里」',
+        '支持「上一步 / 替我执行 / 下一步 / 标记异常并建单」',
+        '自动拦截高危删除按钮，防误删生产/业务数据'
+      ],
+      ctaLabel: '去用例库体验人工向导',
+      ctaAction: "switchView('cases')"
+    },
+    en: {
+      short: '4. Guided QA Coach',
+      tag: 'STEP 4 / 4 · Derived Feature',
+      title: 'Step 4: Turn Any Case into an Interactive Manual QA Coach',
+      desc: 'Click "QA Coach" on any case to launch a guided browser with a persistent frosted-glass bar and pulsing red spotlight. Click "Auto-Execute Step" to fill forms for you, or file a live bug screenshot on the spot.',
+      bullets: [
+        'Pulsing red spotlight highlights exact buttons & inputs',
+        'Supports Prev / Auto-Execute / Next / File Live Bug',
+        'Automatic red-line guard blocks accidental destructive deletes'
+      ],
+      ctaLabel: 'Try QA Coach in Cases',
+      ctaAction: "switchView('cases')"
+    }
+  }
+];
+
+function setGuideTourStep(idx) {
+  GUIDE_TOUR_STEP = (idx + GUIDE_TOUR_STEPS.length) % GUIDE_TOUR_STEPS.length;
+  renderGuideTour();
+}
+
+function renderGuideTour() {
+  const host = document.getElementById('guideTourCard');
+  if (!host) return;
+  const isEn = CURRENT_LANG === 'en';
+  const cur = GUIDE_TOUR_STEPS[GUIDE_TOUR_STEP];
+  const t = isEn ? cur.en : cur.zh;
+  const isFirst = GUIDE_TOUR_STEP === 0;
+  const isLast = GUIDE_TOUR_STEP === GUIDE_TOUR_STEPS.length - 1;
+
+  const pillsHtml = GUIDE_TOUR_STEPS.map((s, i) => {
+    const st = isEn ? s.en : s.zh;
+    const cls = i === GUIDE_TOUR_STEP ? 'active' : (i < GUIDE_TOUR_STEP ? 'done' : '');
+    return `<button class="tour-pill ${cls}" onclick="setGuideTourStep(${i})">
+      <span class="tour-num">${i < GUIDE_TOUR_STEP ? '✓' : (i + 1)}</span>
+      <span style="font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(st.short)}</span>
+    </button>`;
+  }).join('');
+
+  host.innerHTML = `
+    <div class="card-head" style="margin-bottom:12px;">
+      <div>
+        <h2 class="card-title">${isEn ? 'Interactive 4-Step Walkthrough (Watch & Follow)' : '交互式 4 步上手引导（看动图一步步学用 RPT）'}</h2>
+        <div class="card-desc">${isEn ? 'Follow the 4 live recordings below to master RPT in 2 minutes' : '照着下面 4 段真机动图依次点「下一步」，2 分钟上手完整用法'}</div>
+      </div>
+      <span class="badge b-info">${GUIDE_TOUR_STEP + 1} / ${GUIDE_TOUR_STEPS.length}</span>
+    </div>
+    <div class="tour-stepper">${pillsHtml}</div>
+    <div class="tour-stage">
+      <div class="tour-media">
+        <span class="tour-media-tag">${escHtml(t.tag)}</span>
+        <img src="${cur.gif}" alt="${escHtml(t.title)}" onclick="openImgModal('${cur.gif}', '${escHtml(t.title)}')" title="${isEn ? 'Click to zoom' : '点击放大观看动图'}" />
+      </div>
+      <div class="tour-body">
+        <div>
+          <h3>${escHtml(t.title)}</h3>
+          <p>${escHtml(t.desc)}</p>
+          <ul class="tour-bullets">
+            ${t.bullets.map(b => `<li>${escHtml(b)}</li>`).join('')}
+          </ul>
+        </div>
+        <div class="tour-foot">
+          <button onclick="${t.ctaAction}" style="font-size:12px;font-weight:600;color:var(--primary);border-color:#bfdbfe;background:#eff6ff;">${escHtml(t.ctaLabel)}</button>
+          <div class="btns">
+            <button onclick="setGuideTourStep(${GUIDE_TOUR_STEP - 1})" ${isFirst ? 'disabled' : ''}>${isEn ? '← Prev' : '← 上一步'}</button>
+            <button class="primary" onclick="setGuideTourStep(${isLast ? 0 : (GUIDE_TOUR_STEP + 1)})">${isLast ? (isEn ? 'Restart ↺' : '重看第 1 步 ↺') : (isEn ? 'Next Step →' : '下一步 →')}</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
 }
 
 async function updateSlotCount() {
@@ -4302,6 +4658,14 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/api/job":
             with JOB_LOCK:
                 self._json({"jobs": list(JOBS.values())[-10:]})
+        elif p.startswith("/assets/"):
+            rel = urllib.parse.unquote(p[len("/assets/"):])
+            assets_root = (SKILL_ROOT / "assets").resolve()
+            target = (assets_root / rel).resolve()
+            if not str(target).startswith(str(assets_root)) or not target.is_file():
+                self.send_error(404)
+                return
+            self._serve_file_with_range(target)
         elif p.startswith("/runs/"):
             rel = urllib.parse.unquote(p[len("/runs/"):])
             target = (RUNS_DIR / rel).resolve()
