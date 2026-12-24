@@ -44,7 +44,7 @@ description: >-
 - 启动控制台：`py -3 "<ENGINE_DIR>\scripts\dashboard.py" --port 39899`
 - Scout 录屏：`py -3 "<ENGINE_DIR>\scripts\solo.py" serve --port 39895 --case-name my-test --base-url "https://..."`
 - 视频内红框点出缺陷（建单前必调，带 `locator` 红框定格 2.6 秒并截 `bug_XX.png`）：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" cmd --port 39895 --json '{"action":"note_bug","title":"...","locator":{"css":"..."},"thought":"...","fix_idea":"..."}'`
-- 写入缺陷工单（必须使用 `note_bug` 截出的 `bug_XX.png`）：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" bug --title "..." --url "..." --expected "..." --actual "..." --fix-idea "..." --screenshot "<bug_XX.png>"`
+- 写入缺陷工单（必须使用 `note_bug` 截出的 `bug_XX.png`，`--level` 仅允许填固定四档 `P0` 阻塞崩溃 / `P1` 功能缺陷 / `P2` 界面交互 / `P3` 文案优化，严禁自创类别名）：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" bug --title "..." --level P1 --url "..." --expected "..." --actual "..." --fix-idea "..." --screenshot "<bug_XX.png>"`
 - 原子领单修复：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" claim --repo "<仓库路径>" --worker rpt-hunter`
 - 修完回调交接为 `VERIFYING`（分工模式下研发只调此接口等独立 QA 轮询复测，严禁自批通过）：`py -3 "<SKILL_DIR>\scripts\web_solo_ctl.py" notify-fixed --bug-id <ID> --summary "已完成修复并构建部署"`
 - 人工测试向导（交互带教浏览器）：`py -3 "<ENGINE_DIR>\scripts\guide.py" --case "<ENGINE_DIR>\cases\<用例.json>"`
