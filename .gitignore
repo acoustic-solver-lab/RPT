@@ -1,0 +1,16 @@
+# Secrets & local runtime data
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.pyo
+runs/
+memory/
+slots/
+evidence/
+*.mp4
+*.webm
+*.mov
+*.zip
+*.log
