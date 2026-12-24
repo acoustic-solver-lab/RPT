@@ -32,19 +32,19 @@ HUD_JS = r"""
     const shadow = host.attachShadow({ mode: 'closed' });
     const hud = document.createElement('div');
     Object.assign(hud.style, {
-      background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.42), rgba(2, 132, 199, 0.28))',
-      backdropFilter: 'blur(10px) saturate(160%)',
-      WebkitBackdropFilter: 'blur(10px) saturate(160%)',
-      color: '#ffffff',
-      padding: '10px 16px',
-      borderRadius: '14px',
-      fontFamily: 'Microsoft YaHei, Segoe UI, sans-serif',
-      fontSize: '13px',
-      lineHeight: '1.55',
-      maxWidth: '640px',
-      textShadow: '0 1px 3px rgba(0, 0, 0, 0.72)',
-      boxShadow: '0 8px 26px rgba(14, 116, 144, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45)',
-      border: '1px solid rgba(125, 211, 252, 0.55)',
+      background: 'rgba(255, 255, 255, 0.76)',
+      backdropFilter: 'blur(10px) saturate(140%)',
+      WebkitBackdropFilter: 'blur(10px) saturate(140%)',
+      color: '#0f172a',
+      padding: '7px 12px',
+      borderRadius: '9px',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+      fontSize: '12px',
+      lineHeight: '1.45',
+      maxWidth: '390px',
+      boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
+      border: '1px solid rgba(148, 163, 184, 0.48)',
+      borderLeft: '3.5px solid #2563eb',
       pointerEvents: 'none',
     });
     shadow.appendChild(hud);
@@ -52,15 +52,16 @@ HUD_JS = r"""
     window.__qaReplayHudRoot__ = hud;
   }
   const rows = [];
-  if (source) rows.push(`<div style="color:#bae6fd;font-size:12px;"><b>📌 判定依据：</b>${source}</div>`);
-  if (expected) rows.push(`<div style="color:#f8fafc;font-size:12px;"><b>✅ 预期效果：</b>${expected}</div>`);
-  if (actual) rows.push(`<div style="color:#fecaca;font-size:12px;"><b>❌ 实际现象：</b>${actual}</div>`);
-  if (fixIdea) rows.push(`<div style="color:#a7f3d0;font-size:12px;margin-top:2px;"><b>💡 改进建议：</b>${fixIdea}</div>`);
-  if (!rows.length && detail) rows.push(`<div style="color:#f0f9ff;font-size:12px;font-weight:500;">${detail}</div>`);
+  if (source) rows.push(`<div style="color:#0369a1;font-size:12px;"><b>📌 判定依据：</b>${source}</div>`);
+  if (expected) rows.push(`<div style="color:#166534;font-size:12px;"><b>✅ 预期效果：</b>${expected}</div>`);
+  if (actual) rows.push(`<div style="color:#b91c1c;font-size:12px;"><b>❌ 实际现象：</b>${actual}</div>`);
+  if (fixIdea) rows.push(`<div style="color:#0f766e;font-size:12px;margin-top:2px;"><b>💡 改进建议：</b>${fixIdea}</div>`);
+  if (!rows.length && detail) rows.push(`<div style="color:#475569;font-size:12.5px;font-weight:500;">${detail}</div>`);
+  window.__qaReplayHudRoot__.style.borderLeftColor = badgeColor || '#2563eb';
   window.__qaReplayHudRoot__.innerHTML = `
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-      <span style="background:${badgeColor};color:#fff;padding:2px 8px;border-radius:6px;font-weight:700;font-size:11.5px;text-shadow:none;">${badge}</span>
-      <strong style="font-size:13.5px;color:#ffffff;">${stepText}</strong>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:${rows.length ? '4px' : '0'};">
+      <span style="background:${badgeColor};color:#fff;padding:2px 8px;border-radius:6px;font-weight:700;font-size:11.5px;flex-shrink:0;">${badge}</span>
+      <strong style="font-size:14px;color:#0f172a;">${stepText}</strong>
     </div>
     ${rows.join('')}
   `;
@@ -75,14 +76,34 @@ HIGHLIGHT_JS = r"""
   try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) {}
   const c = color || '#ef4444';
   const rect = el.getBoundingClientRect();
-  // Smart Dodge: move HUD to opposite half of viewport so it NEVER covers the red box
+  // Place HUD in open side margin beside the red box first (right -> left -> above -> below) so it doesn't cover content
   const hudHost = document.getElementById('__qa_replay_hud_host__');
+  let hudPlacedAbove = false;
   if (hudHost) {
-    if (rect.top < window.innerHeight * 0.45) {
-      Object.assign(hudHost.style, { top: 'auto', bottom: '64px', left: 'auto', right: '16px', transform: 'none' });
+    const hr = hudHost.getBoundingClientRect();
+    const hw = hr.width || 320;
+    const hh = hr.height || 64;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let left, top;
+    if (vw - rect.right >= hw + 26) {
+      left = rect.right + 16;
+      top = Math.max(12, Math.min(vh - hh - 12, rect.top + rect.height / 2 - hh / 2));
+    } else if (rect.left >= hw + 26) {
+      left = rect.left - hw - 16;
+      top = Math.max(12, Math.min(vh - hh - 12, rect.top + rect.height / 2 - hh / 2));
+    } else if (rect.top >= hh + 20) {
+      left = Math.max(12, Math.min(vw - hw - 12, rect.left + rect.width / 2 - hw / 2));
+      top = rect.top - hh - 16;
+      hudPlacedAbove = true;
+    } else if (vh - rect.bottom >= hh + 20) {
+      left = Math.max(12, Math.min(vw - hw - 12, rect.left + rect.width / 2 - hw / 2));
+      top = rect.bottom + 16;
     } else {
-      Object.assign(hudHost.style, { top: '8px', bottom: 'auto', left: '50%', right: 'auto', transform: 'translateX(-50%)' });
+      left = Math.max(12, vw - hw - 16);
+      top = 12;
     }
+    Object.assign(hudHost.style, { top: Math.round(top) + 'px', bottom: 'auto', left: Math.round(left) + 'px', right: 'auto', transform: 'none' });
   }
   const box = document.createElement('div');
   box.id = '__qa_replay_box__';
@@ -107,7 +128,7 @@ HIGHLIGHT_JS = r"""
       position: 'absolute',
       left: alignRight ? 'auto' : '0px',
       right: alignRight ? '0px' : 'auto',
-      top: rect.top > 46 ? '-34px' : (rect.height + 10) + 'px',
+      top: hudPlacedAbove ? (rect.height + 10) + 'px' : (rect.top > 46 ? '-34px' : (rect.height + 10) + 'px'),
       background: c,
       color: '#ffffff',
       padding: '4px 10px',
@@ -190,10 +211,32 @@ def interpolate(obj, ctx):
     return obj
 
 
+_TEMP_ATTR_RE = re.compile(
+    r"\[\s*data-(?:rpt|tmp|temp|agent|solo|qa-tmp)[a-zA-Z0-9_-]*(?:\s*[\^*$|~]?=\s*(?:\"[^\"]*\"|'[^']*'|[^\]]*))?\s*\]"
+)
+
+
+def _locate_css_with_fallback(scope, css: str):
+    """Strip ephemeral AI-injected DOM attributes (e.g. [data-rpt=spec]) when absent on replay."""
+    raw = str(css or "").strip()
+    if not raw or not _TEMP_ATTR_RE.search(raw):
+        return scope.locator(raw)
+    try:
+        if scope.locator(raw).count() > 0:
+            return scope.locator(raw)
+    except Exception:
+        pass
+    cleaned = _TEMP_ATTR_RE.sub("", raw).strip()
+    if cleaned and cleaned != raw:
+        print(f"    [fallback] stripped ephemeral attr: {raw!r} -> {cleaned!r}", flush=True)
+        return scope.locator(cleaned).first
+    return scope.locator(raw)
+
+
 def resolve_locator(page, loc_spec):
     """Resolve semantic locator dict into a Playwright Locator."""
     if isinstance(loc_spec, str):
-        return page.locator(loc_spec)
+        return _locate_css_with_fallback(page, loc_spec)
     scope = page
     if loc_spec.get("within"):
         scope = resolve_locator(page, loc_spec["within"])
@@ -212,7 +255,7 @@ def resolve_locator(page, loc_spec):
     elif "text" in loc_spec:
         loc = scope.get_by_text(loc_spec["text"], exact=bool(loc_spec.get("exact", False)))
     elif "css" in loc_spec:
-        loc = scope.locator(loc_spec["css"])
+        loc = _locate_css_with_fallback(scope, loc_spec["css"])
     elif "input_value_contains" in loc_spec:
         # Match actual DOM .value (not just HTML attribute) on input/textarea
         needle = loc_spec["input_value_contains"]
