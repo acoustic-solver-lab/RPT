@@ -4078,7 +4078,7 @@ const GUIDE_TOUR_STEPS = [
       bullets: [
         '0-Token 回归：平时放心删旧视频，需要时 28 秒重拍出一样的 1080P MP4',
         '人工测试向导：带教浏览器红框指引 +「替我执行」+ 导出便携包分享他人',
-        '跨端覆盖：Web 浏览器、托管终端（SSH/部署脚本）与 Unity 3D（unity 分支）'
+        '跨端覆盖：同时支持 Web 浏览器与托管终端（SSH / K8s / 部署脚本）'
       ],
       ctaLabel: '去看看已沉淀用例库',
       ctaAction: "switchView('cases')"
@@ -4087,11 +4087,11 @@ const GUIDE_TOUR_STEPS = [
       short: '4. Replay / Coach / CLI',
       tag: 'STEP 4 / 4 · Reuse & Cross-Platform',
       title: 'Workflow 3: 0-Token Replay, Guided Coach, CLI/SSH & Client Bundles',
-      desc: 'Every AI run leaves a ~4.7 KB script you can reuse endlessly: 0-token release regressions, interactive Manual QA Coach for onboarding/UAT, 1-click Excel+MP4 client bundles, plus managed CLI/SSH and Unity 3D testing.',
+      desc: 'Every AI run leaves a ~4.7 KB script you can reuse endlessly: 0-token release regressions, interactive Manual QA Coach for onboarding/UAT, 1-click Excel+MP4 client bundles, plus managed CLI/SSH testing.',
       bullets: [
         '0-Token Replay: delete old videos freely and re-shoot 1080P MP4 in 28s',
         'Guided Manual Coach: red spotlight + Auto-Execute + portable zip export',
-        'Cross-platform: Web UI, Managed Terminal (CLI/SSH), and Unity 3D branch'
+        'Cross-platform: Web UI & Managed Terminal (CLI / SSH / deploy scripts)'
       ],
       ctaLabel: 'Browse 0-Token Cases',
       ctaAction: "switchView('cases')"
