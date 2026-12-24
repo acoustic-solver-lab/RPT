@@ -241,6 +241,9 @@ class SoloSession:
         self.console_errors = []
         self.should_stop = False
         self.login_fail_count = 0
+        self._last_cmd_ts = 0.0
+        self._rapid_no_inspect_streak = 0
+        self.script_bypass_warnings = 0
 
         vp_w = int(os.environ.get("RPT_VIEWPORT_WIDTH", "1920"))
         vp_h = int(os.environ.get("RPT_VIEWPORT_HEIGHT", "1080"))
@@ -343,6 +346,19 @@ class SoloSession:
             }
 
         self.step_no += 1
+        now_ts = time.time()
+        gap_s = (now_ts - self._last_cmd_ts) if self._last_cmd_ts > 0 else 99.0
+        self._last_cmd_ts = now_ts
+        if action in ("inspect", "note_bug", "stop"):
+            self._rapid_no_inspect_streak = 0
+        elif gap_s < 1.2:
+            self._rapid_no_inspect_streak += 1
+        else:
+            self._rapid_no_inspect_streak = max(0, self._rapid_no_inspect_streak - 1)
+        anti_script_warn = ""
+        if self._rapid_no_inspect_streak >= 4:
+            self.script_bypass_warnings += 1
+            anti_script_warn = "⛔ 检测到连续高频无看图连点（疑似用脚本循环巡检代替真实视觉验证与模型推理）。请立刻停止脚本批处理，改为单步操作 + inspect 看图思考后再执行下一步！"
         badge, badge_color, clean_title = _humanize_hud(action, title, thought, cmd)
         hud_title = f"步骤 {self.step_no} · {clean_title}"
         self._hud(badge, badge_color, hud_title, thought=thought, fix_idea=fix_idea)
@@ -505,7 +521,7 @@ class SoloSession:
             shot = self.run_dir / (f"step_{self.step_no:02d}.png" if cmd.get("save_shot") else "latest.png")
             self.page.screenshot(path=str(shot))
             visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
-            return {
+            ret = {
                 "ok": True,
                 "step": self.step_no,
                 "url": self.page.url,
@@ -514,6 +530,9 @@ class SoloSession:
                 "new_http_errors": self.http_errors[err_before_http:],
                 "new_console_errors": self.console_errors[err_before_con:],
             }
+            if anti_script_warn:
+                ret["anti_script_warning"] = anti_script_warn
+            return ret
         except Exception as e:
             return {
                 "ok": False,
