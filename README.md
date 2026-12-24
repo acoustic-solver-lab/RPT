@@ -39,7 +39,21 @@
 
 ---
 
-## 2. 衍生功能：交互式「人工测试向导（Guided Manual QA Coach）」
+## 2. 真机抓 Bug 实证：SauceDemo（55 秒连抓 3 条真实缺陷 · MP4 仅 0.66 MB）
+
+<div align="center">
+
+![SauceDemo 真机抓 Bug 10FPS 实录](./assets/demo-saucedemo-bugs.gif)
+
+</div>
+
+| Bug 1 · 商品列表 6 件商品全错显为占位狗图 | Bug 2 · Remove 按钮完全失效（红框锁定位） | Bug 3 · P0 阻塞：填 Last Name 串改 First Name 无法结账 |
+|---|---|---|
+| ![Bug 1 商品图片错乱](./assets/saucedemo-bug-1.png) | ![Bug 2 Remove 失效](./assets/saucedemo-bug-2.png) | ![Bug 3 结账阻塞](./assets/saucedemo-bug-3.png) |
+
+---
+
+## 3. 衍生功能：交互式「人工测试向导（Guided Manual QA Coach）」
 
 直接复用沉淀的结构化用例，一键拉起带教浏览器——顶部冰蓝向导栏跨页持久化 + 脉冲红框聚光灯（`✏️ 填写这里` / `👉 点击这里` / `⚠️ 高危删除拦截`），支持 **上一步 / 替我执行 / 下一步 / 现场截图建单**，结束后自动保存 H.264 MP4。
 
@@ -51,7 +65,7 @@
 
 ---
 
-## 3. 企业级架构与跨角色研发 / QA 闭环
+## 4. 企业级架构与跨角色研发 / QA 闭环
 
 ![RPT 企业级五层分层技术架构](./assets/arch-enterprise.png)
 
@@ -59,7 +73,7 @@
 
 ---
 
-## 4. TestOps 控制台实拍
+## 5. TestOps 控制台实拍
 
 | 效能总览 (KPI) | 缺陷工单池（修复前后对比 + 反摆烂门禁） |
 |---|---|
@@ -71,7 +85,7 @@
 
 ---
 
-## 5. 快速开始 & 分支说明
+## 6. 快速开始 & 分支说明
 
 ```powershell
 # 1. 拉取稳定版（Web / 终端默认 main 分支；Unity 3D 游戏版切 -b unity）
