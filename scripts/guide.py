@@ -33,6 +33,21 @@ RUNS_DIR = SKILL_ROOT / "runs"
 BUGS_STORE = SKILL_ROOT / "memory" / "bugs_store.json"
 
 
+def _load_local_dotenv():
+    env_p = SKILL_ROOT / ".env"
+    if not env_p.exists():
+        return
+    for raw in env_p.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_local_dotenv()
+
+
 COACH_INIT_JS = r"""
 (() => {
   if (window.__rptCoachInstalled) return;
@@ -494,6 +509,31 @@ def run_guide(case_path: Path, headless_test: bool = False):
                     page.goto(step["url"], wait_until="domcontentloaded", timeout=20000)
                     page.wait_for_timeout(800)
                     state["notice"] = "已自动跳转到目标页面，请核对后点「下一步」"
+                elif act == "ensure_login":
+                    u_val = str(step.get("username") or os.environ.get("RPT_LOGIN_USER") or os.environ.get("QA_USERNAME") or "").strip()
+                    p_val = str(step.get("password") or os.environ.get("RPT_LOGIN_PASS") or os.environ.get("QA_PASSWORD") or "").strip()
+                    pwd_box = page.locator("input[type='password']").first
+                    if pwd_box.count() == 0 and "/login" not in (page.url or "").lower():
+                        state["notice"] = "当前已处于登录状态，直接点「下一步」即可"
+                    elif not (u_val and p_val):
+                        state["notice"] = "🔑 用例不存明文密码（防泄露），请手动登录，或在本地私有 .env 配置 RPT_LOGIN_USER / RPT_LOGIN_PASS"
+                    else:
+                        usr_box = page.locator("input[type='text'], input[name='username'], input[placeholder*='用户名'], input[placeholder*='账号']").first
+                        if usr_box.count() > 0:
+                            usr_box.fill(u_val, timeout=5000)
+                        pwd_box.fill(p_val, timeout=5000)
+                        btn = page.locator("button[type='submit']").first
+                        if btn.count() == 0:
+                            btn = page.get_by_role("button", name=re.compile("登.*录|Login|Sign in", re.I)).first
+                        if btn.count() > 0:
+                            btn.click(timeout=5000)
+                        try:
+                            page.wait_for_url(lambda x: "/login" not in x.lower(), timeout=8000)
+                            state["login_auto_fails"] = 0
+                            state["notice"] = "已替你从本地私有凭证自动登录成功，请点「下一步」"
+                        except Exception:
+                            state["login_auto_fails"] = state.get("login_auto_fails", 0) + 1
+                            state["notice"] = f"🔑 自动登录未跳转（第 {state['login_auto_fails']} 次），请核对账号密码或验证码后手动登录"
                 elif act == "click":
                     loc = _resolve_locator(page, step)
                     if loc:
