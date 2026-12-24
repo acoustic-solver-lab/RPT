@@ -462,15 +462,18 @@ class SoloSession:
                 self._hud("🚨 抓到新 Bug", "#dc2626", title, thought=thought, fix_idea=fix_idea)
                 if cmd.get("locator"):
                     try:
-                        self._highlight(resolve_locator(self.page, cmd["locator"]), 600, label=f"🚨 {title}", color="#dc2626")
+                        self._highlight(resolve_locator(self.page, cmd["locator"]), 700, label=f"🚨 {title}", color="#dc2626")
                     except Exception:
                         pass
                 self.page.screenshot(path=str(shot))
-                self.page.wait_for_timeout(1400)
+                self.page.wait_for_timeout(2600)
                 self._clear_hl()
                 entry = {"title": title, "detail": thought, "fix_idea": fix_idea, "url": self.page.url, "screenshot": str(shot)}
                 self.bugs_found.append(entry)
-                self.recorded_steps.append({"action": "screenshot", "title": f"【缺陷取证】{title}", "filename": shot.name, "expect": thought})
+                rec_step = {"action": "highlight" if cmd.get("locator") else "screenshot", "title": f"【缺陷取证】{title}", "filename": shot.name, "expect": thought}
+                if cmd.get("locator"):
+                    rec_step["locator"] = cmd["locator"]
+                self.recorded_steps.append(rec_step)
                 self._save_case()
                 visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
                 return {
@@ -541,14 +544,22 @@ class SoloSession:
             shot = self.run_dir / (f"step_{self.step_no:02d}.png" if cmd.get("save_shot") else "latest.png")
             self.page.screenshot(path=str(shot))
             visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
+            new_h = self.http_errors[err_before_http:]
+            new_c = self.console_errors[err_before_con:]
+            if new_h or new_c:
+                err_summary = (
+                    f"HTTP {new_h[0]['status']} {new_h[0]['url'][-50:]}" if new_h else str(new_c[0])[:90]
+                )
+                self._hud("🚨 捕获 F12 / 接口报错", "#dc2626", f"步骤 {self.step_no} 出现异常：{err_summary}", thought="视频已自动标红提示该报错时刻，请核查原因并决定是否 note_bug 建单")
+                self.page.wait_for_timeout(1800)
             ret = {
                 "ok": True,
                 "step": self.step_no,
                 "url": self.page.url,
                 "screenshot": str(shot),
                 "visible_text": visible_text,
-                "new_http_errors": self.http_errors[err_before_http:],
-                "new_console_errors": self.console_errors[err_before_con:],
+                "new_http_errors": new_h,
+                "new_console_errors": new_c,
             }
             if anti_script_warn:
                 ret["anti_script_warning"] = anti_script_warn
