@@ -4,6 +4,8 @@
 
 **视觉实证型 AI QA 闭环引擎与企业级 TestOps 控制台**
 
+**[简体中文](./README.md) | [English](./README.en.md)**
+
 [![Release](https://img.shields.io/badge/Release-v1.0.0%20Stable-16a34a.svg)](https://github.com/acoustic-solver-lab/RPT/releases/tag/v1.0.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563eb.svg)](./LICENSE)
 [![Playwright](https://img.shields.io/badge/Viewport-1920%C3%971080%20Desktop-0ea5e9.svg)](https://playwright.dev/)
