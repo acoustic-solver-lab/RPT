@@ -882,7 +882,7 @@ def main():
     ap.add_argument("--api-key", default=os.environ.get("QA_API_KEY") or os.environ.get("OPENAI_API_KEY", ""))
     ap.add_argument("--model", default=os.environ.get("QA_MODEL", "gpt-4o-mini"))
     ap.add_argument("--start-url", default="http://localhost:3000")
-    ap.add_argument("--goal", default="自由探索平台找边界校验、弹窗空白、风格不一致、F12接口报错，严禁擅自点击任何删除/清空/注销按钮，不留脏数据")
+    ap.add_argument("--goal", default="自由探索平台找边界校验、弹窗空白、风格不一致、F12接口报错；自己新建的临时测试脏数据测完直接清理，严禁删除任何原有业务数据")
     ap.add_argument("--max-steps", type=int, default=50)
     ap.add_argument("--duration-minutes", type=float, default=0.0)
     ap.add_argument("--username", default="")
