@@ -261,6 +261,17 @@ COACH_INIT_JS = r"""
 """
 
 
+def _is_delete_step(step: dict) -> bool:
+    txt = " ".join([
+        str(step.get("title") or ""),
+        str(step.get("guide") or ""),
+        str(step.get("instruction") or ""),
+        str(step.get("selector") or ""),
+        json.dumps(step.get("locator") or {}, ensure_ascii=False),
+    ])
+    return bool(re.search(r"删除|清空|移除|卸载|注销|销毁|delete|remove|destroy|purge|drop", txt, re.IGNORECASE))
+
+
 def _build_guide_text(step: dict) -> tuple[str, str]:
     """Generate plain-Chinese manual testing instruction and spotlight tag from a case step."""
     custom = (step.get("guide") or step.get("instruction") or "").strip()
@@ -430,6 +441,9 @@ def run_guide(case_path: Path, headless_test: bool = False):
             idx = state["index"]
             step = steps[idx]
             guide_txt, hl_tag = _build_guide_text(step)
+            if _is_delete_step(step):
+                guide_txt = "⚠️【高危删除确认】" + guide_txt + "（请务必核实删除对象无误，已禁用自动执行）"
+                hl_tag = "⚠️ 高危删除·请先确认"
             ui_state = {
                 "index": idx,
                 "total": len(steps),
@@ -458,6 +472,9 @@ def run_guide(case_path: Path, headless_test: bool = False):
 
         def auto_execute_current():
             step = steps[state["index"]]
+            if _is_delete_step(step):
+                state["notice"] = "⚠️ 高危删除步骤禁止自动执行，请人工核对目标并确认无误后再手动操作！"
+                return
             act = str(step.get("action") or "").lower()
             try:
                 if act == "goto" and step.get("url"):
