@@ -157,6 +157,71 @@ def resolve_locator(page, loc_spec):
     return loc
 
 
+def _is_code_like_title(t: str, action: str) -> bool:
+    s = (t or "").strip()
+    if not s or s.lower() == (action or "").lower():
+        return True
+    if re.search(r"\.(js|ts|py|json|ps1|sh|cjs|mjs)$", s, re.IGNORECASE):
+        return True
+    has_zh = bool(re.search(r"[\u4e00-\u9fff]", s))
+    if not has_zh and (re.search(r"[_/\\]|^[a-zA-Z0-9.\-: ]{1,24}$", s)):
+        return True
+    return False
+
+
+def _humanize_hud(action: str, title: str, thought: str, cmd: dict) -> tuple[str, str, str]:
+    badge_map = {
+        "goto": ("🌐 页面跳转", "#0284c7"),
+        "ensure_login": ("🔑 登录校验", "#0369a1"),
+        "click": ("🖱️ 点击操作", "#2563eb"),
+        "fill": ("✏️ 表单输入", "#2563eb"),
+        "upload": ("📎 文件上传", "#0284c7"),
+        "press": ("⌨️ 键盘操作", "#2563eb"),
+        "inspect": ("🔎 画面核查", "#0f766e"),
+        "eval": ("🧪 数据校验", "#4f46e5"),
+        "wait_ms": ("⏳ 等待加载", "#475569"),
+        "note_bug": ("🚨 发现缺陷", "#dc2626"),
+    }
+    def_badge, def_color = badge_map.get(action, ("🔍 实机测试", "#2563eb"))
+    badge = cmd.get("badge") or def_badge
+    if "即兴挑刺" in str(badge):
+        badge = def_badge
+    badge_color = cmd.get("badge_color") or def_color
+
+    clean_title = (title or "").strip()
+    if _is_code_like_title(clean_title, action):
+        th = (thought or "").strip()
+        if th and re.search(r"[\u4e00-\u9fff]", th):
+            clean_title = th[:36] + ("…" if len(th) > 36 else "")
+        elif action == "goto":
+            u = str(cmd.get("url") or "")
+            path = re.sub(r"^https?://[^/]+", "", u) or u
+            clean_title = f"打开页面 {path[:40]}"
+        elif action == "ensure_login":
+            clean_title = "检查并完成测试账号登录"
+        elif action == "click":
+            loc = cmd.get("locator") or {}
+            t_lbl = loc.get("name") or loc.get("text") or loc.get("label") or ""
+            clean_title = f"点击「{t_lbl}」" if t_lbl else "点击目标按钮或菜单"
+        elif action == "fill":
+            loc = cmd.get("locator") or {}
+            t_lbl = loc.get("placeholder") or loc.get("label") or loc.get("name") or ""
+            clean_title = f"在「{t_lbl}」输入内容" if t_lbl else "填写表单输入框"
+        elif action == "upload":
+            clean_title = "上传测试文件"
+        elif action == "press":
+            clean_title = f"按下按键 {cmd.get('key', 'Enter')}"
+        elif action == "inspect":
+            clean_title = "截取当前画面并核查页面展示"
+        elif action == "eval":
+            clean_title = "读取并校验当前页面数据与元素状态"
+        elif action == "wait_ms":
+            clean_title = "等待页面数据加载完成"
+        else:
+            clean_title = "执行实机页面核验操作"
+    return badge, badge_color, clean_title
+
+
 class SoloSession:
     def __init__(self, case_name: str, base_url: str, username: str, password: str, enable_trace: bool = False):
         self.skill_root = Path(__file__).resolve().parent.parent
@@ -241,7 +306,7 @@ class SoloSession:
         err_before_con = len(self.console_errors)
 
         if action == "stop":
-            self._hud("🎸 SOLO 结束", "#0f766e", f"本次即兴探索完成，共发现 {len(self.bugs_found)} 个新问题", thought=f"已无损自动录制 {len(self.recorded_steps)} 步回放日志：{self.case_file.name}")
+            self._hud("✅ 测试完成", "#15803d", f"本次实机测试完成，共发现 {len(self.bugs_found)} 个新问题", thought=f"已自动保存 {len(self.recorded_steps)} 步回放用例：{self.case_file.name}")
             self.page.wait_for_timeout(int(cmd.get("keep_open_ms", 2000)))
             self._save_case()
             trace_path = self.run_dir / "trace.zip"
@@ -277,17 +342,17 @@ class SoloSession:
             }
 
         self.step_no += 1
-        badge = cmd.get("badge", "🎸 即兴挑刺")
-        badge_color = cmd.get("badge_color", "#7c3aed")
-        self._hud(badge, badge_color, f"[Solo #{self.step_no}] {title}", thought=thought, fix_idea=fix_idea)
+        badge, badge_color, clean_title = _humanize_hud(action, title, thought, cmd)
+        hud_title = f"步骤 {self.step_no} · {clean_title}"
+        self._hud(badge, badge_color, hud_title, thought=thought, fix_idea=fix_idea)
 
         try:
             if action == "goto":
                 url = cmd["url"]
                 self.page.goto(url, wait_until="domcontentloaded", timeout=25000)
                 self.page.wait_for_timeout(900)
-                self._hud(badge, badge_color, f"[Solo #{self.step_no}] {title}", thought=thought, fix_idea=fix_idea)
-                self.recorded_steps.append({"action": "goto", "title": title, "url": url, "expect": thought})
+                self._hud(badge, badge_color, hud_title, thought=thought, fix_idea=fix_idea)
+                self.recorded_steps.append({"action": "goto", "title": clean_title, "url": url, "expect": thought})
 
             elif action == "ensure_login":
                 self.page.wait_for_timeout(1000)
