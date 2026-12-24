@@ -9,7 +9,6 @@
 [![Release](https://img.shields.io/badge/Release-v1.0.0%20Stable-16a34a.svg)](https://github.com/acoustic-solver-lab/RPT/releases/tag/v1.0.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563eb.svg)](./LICENSE)
 [![Playwright](https://img.shields.io/badge/Viewport-1920%C3%971080%20Desktop-0ea5e9.svg)](https://playwright.dev/)
-[![Unity Branch](https://img.shields.io/badge/Branch-unity%20(3D%20Game)-4f46e5.svg)](https://github.com/acoustic-solver-lab/RPT/tree/unity)
 
 *Stop letting coding agents claim "Fixed!" without looking at the real UI. RPT enforces 5 server-side anti-slacking gates, stores 4.7 KB action scripts instead of bloated videos, replays regressions at **0 tokens**, and turns every test case into an interactive Guided Manual QA Coach.*
 
@@ -107,10 +106,10 @@ Any recorded 0-token case turns into a live step-by-step browser coach for onboa
 
 ---
 
-## 6. Quick Start & Branches
+## 6. Quick Start
 
 ```powershell
-# 1. Clone stable release (main = Web & Terminal; -b unity = Unity 3D Game Edition)
+# 1. Clone stable release
 git clone -b v1.0.0 https://github.com/acoustic-solver-lab/RPT.git
 cd RPT
 
@@ -118,7 +117,7 @@ cd RPT
 pip install -r requirements.txt openpyxl pillow imageio-ffmpeg
 playwright install chromium
 
-# 3. Launch TestOps Console (Web/Terminal :39899 | Unity branch :39900)
+# 3. Launch TestOps Console (Web & Managed Terminal :39899)
 py -3 scripts/dashboard.py --port 39899
 
 # 4. Or launch the interactive Guided Manual QA Coach directly
@@ -126,7 +125,6 @@ py -3 scripts/guide.py --case cases/orangehrm-57-benchmark.json
 ```
 
 - **Agent Skill**: Copy [`skill/rpt`](./skill/rpt) to your local Agent Skills folder (`~/.agents/skills/rpt/`) to use RPT natively in Antigravity, DeepSeek Harness, Claude Code, or Codex.
-- **Unity 3D Game Edition**: Switch to the [**`unity` branch**](https://github.com/acoustic-solver-lab/RPT/tree/unity) (Tag `v1.0.0-unity`, port `39900`, featuring 2D tactical radar replay and zero-copy NTFS-junction multi-slot sandboxes).
 
 ## License
 
