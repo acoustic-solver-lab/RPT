@@ -3088,24 +3088,33 @@ function renderAnalytics() {
       </div>`;
   }
 
-  // 1. Severity / Level bars
-  const lvMap = {};
-  bugs.forEach(b => {
-    const k = (b.level || '未分级').trim();
-    lvMap[k] = (lvMap[k] || 0) + 1;
-  });
-  const lvEntries = Object.entries(lvMap).sort((a, b) => b[1] - a[1]);
-  const colors = ['#dc2626', '#d97706', '#2563eb', '#0d9488', '#64748b'];
+  // 1. Severity / Level bars (strictly fixed 4-tier P0-P3 buckets so AI never spawns unbounded labels)
+  function normalizeBugSeverity(b) {
+    const raw = String((b && b.level) || '').toLowerCase();
+    const txt = (raw + ' ' + String((b && b.title) || '')).toLowerCase();
+    if (/\bp0\b|阻塞|崩溃|白屏|死锁|卡死|无法下单|无法结账|权限不足|403|500|blocker|crash/.test(raw) || /\bp0\b|阻塞|崩溃/.test(txt)) return 'P0';
+    if (/\bp1\b|功能|核心|失效|404|接口|异常|报错|数据|数值|终端|major|broken/.test(raw)) return 'P1';
+    if (/\bp2\b|界面|ui|布局|遮挡|截断|裁切|排版|显示|交互|视觉|状态|体验|minor/.test(raw)) return 'P2';
+    return 'P3';
+  }
+  const lvBuckets = [
+    { code: 'P0', label: 'P0 阻塞崩溃', color: '#dc2626', count: 0 },
+    { code: 'P1', label: 'P1 功能缺陷', color: '#d97706', count: 0 },
+    { code: 'P2', label: 'P2 界面交互', color: '#2563eb', count: 0 },
+    { code: 'P3', label: 'P3 文案优化', color: '#64748b', count: 0 },
+  ];
+  const lvByCode = Object.fromEntries(lvBuckets.map(x => [x.code, x]));
+  bugs.forEach(b => { lvByCode[normalizeBugSeverity(b)].count += 1; });
   const lvTotalEl = document.getElementById('anaLevelTotal');
   if (lvTotalEl) lvTotalEl.textContent = `${totalBugs} 条工单`;
   const lvEl = document.getElementById('anaLevelBars');
   if (lvEl) {
-    lvEl.innerHTML = lvEntries.length ? lvEntries.map(([k, v], i) => {
-      const pct = totalBugs ? Math.round((v / totalBugs) * 100) : 0;
+    lvEl.innerHTML = totalBugs ? lvBuckets.map(item => {
+      const pct = totalBugs ? Math.round((item.count / totalBugs) * 100) : 0;
       return `<div class="bar-row">
-        <span class="bar-label" title="${escHtml(k)}">${escHtml(k)}</span>
-        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${colors[i % colors.length]};"></div></div>
-        <span class="bar-num">${v} (${pct}%)</span>
+        <span class="bar-label" title="${escHtml(item.label)}">${escHtml(item.label)}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${item.color};"></div></div>
+        <span class="bar-num">${item.count} (${pct}%)</span>
       </div>`;
     }).join('') : '<div class="meta">暂无分级数据</div>';
   }
@@ -3291,6 +3300,10 @@ const I18N_EXACT = {
   '误判 / 修复打回率': 'Bounce-Back Rate',
   '视觉取证沉淀': 'Visual Proof Screenshots',
   '缺陷严重级别分布': 'Defect Severity Distribution',
+  'P0 阻塞崩溃': 'P0 Blocker',
+  'P1 功能缺陷': 'P1 Major',
+  'P2 界面交互': 'P2 Minor',
+  'P3 文案优化': 'P3 Trivial',
   '端侧覆盖分布（Web / 终端）': 'Platform Coverage (Web / Terminal)',
   'Web 浏览器': 'Web Browser',
   '终端托管 (Terminal)': 'Managed Terminal',
