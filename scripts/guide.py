@@ -557,8 +557,15 @@ def run_guide(case_path: Path, headless_test: bool = False):
                     return False
                 elif act == "fill":
                     loc = _resolve_locator(page, step)
-                    if loc:
+                    if loc and loc.count() > 0:
+                        loc.scroll_into_view_if_needed(timeout=3000)
+                        loc.click(timeout=5000)
                         loc.fill(str(step.get("value") or ""), timeout=5000)
+                        try:
+                            loc.dispatch_event("input")
+                            loc.dispatch_event("change")
+                        except Exception:
+                            pass
                         state["notice"] = "已替你填入内容，自动进入下一步"
                         return True
                     state["notice"] = "未找到该步输入框，请手动输入后点「下一步」"
@@ -605,68 +612,78 @@ def run_guide(case_path: Path, headless_test: bool = False):
                     act_item = state["pending_action"]
                     state["pending_action"] = None
             if act_item:
-                act, payload = act_item
-                if act == "sync":
-                    sync_ui(relocate=True)
-                elif act == "relocate":
-                    state["notice"] = "已重新定位红框"
-                    sync_ui(relocate=True)
-                elif act == "prev":
-                    if state["index"] > 0:
-                        state["index"] -= 1
-                        state["notice"] = f"已回到第 {state['index'] + 1} 步"
+                try:
+                    act, payload = act_item
+                    if act == "sync":
                         sync_ui(relocate=True)
-                elif act == "auto":
-                    if auto_execute_current():
+                    elif act == "relocate":
+                        state["notice"] = "已重新定位红框"
+                        sync_ui(relocate=True)
+                    elif act == "prev":
+                        if state["index"] > 0:
+                            state["index"] -= 1
+                            state["notice"] = f"已回到第 {state['index'] + 1} 步"
+                            sync_ui(relocate=True)
+                    elif act == "auto":
+                        if auto_execute_current():
+                            cur = steps[state["index"]]
+                            state["results"].append({"step": state["index"] + 1, "title": cur.get("title", ""), "status": "PASS"})
+                            if state["index"] + 1 < len(steps):
+                                state["index"] += 1
+                        sync_ui(relocate=True)
+                    elif act == "next":
                         cur = steps[state["index"]]
                         state["results"].append({"step": state["index"] + 1, "title": cur.get("title", ""), "status": "PASS"})
-                        if state["index"] + 1 < len(steps):
-                            state["index"] += 1
-                    sync_ui(relocate=True)
-                elif act == "next":
-                    cur = steps[state["index"]]
-                    state["results"].append({"step": state["index"] + 1, "title": cur.get("title", ""), "status": "PASS"})
-                    if state["index"] + 1 >= len(steps):
-                        state["done"] = True
-                        break
-                    state["index"] += 1
-                    nxt = steps[state["index"]]
-                    if str(nxt.get("action") or "").lower() == "goto" and nxt.get("url"):
+                        if state["index"] + 1 >= len(steps):
+                            state["done"] = True
+                            break
+                        state["index"] += 1
+                        nxt = steps[state["index"]]
+                        if str(nxt.get("action") or "").lower() == "goto" and nxt.get("url"):
+                            try:
+                                page.goto(nxt["url"], wait_until="domcontentloaded", timeout=20000)
+                                page.wait_for_timeout(600)
+                            except Exception:
+                                pass
+                        state["notice"] = f"第 {state['index']} 步已通过，请继续"
+                        sync_ui(relocate=True)
+                    elif act == "bug":
+                        cur = steps[state["index"]]
+                        shot_file = out_dir / f"bug_{state['index'] + 1:02d}.png"
                         try:
-                            page.goto(nxt["url"], wait_until="domcontentloaded", timeout=20000)
-                            page.wait_for_timeout(600)
+                            page.screenshot(path=str(shot_file))
                         except Exception:
                             pass
-                    state["notice"] = f"第 {state['index']} 步已通过，请继续"
-                    sync_ui(relocate=True)
-                elif act == "bug":
-                    cur = steps[state["index"]]
-                    shot_file = out_dir / f"bug_{state['index'] + 1:02d}.png"
+                        b_title = payload.get("title") or f"人工实测异常：{cur.get('title') or cur.get('action')}"
+                        err_note = ""
+                        if http_errors or console_errors:
+                            err_note = f" | F12/HTTP异常数: {len(console_errors)}/{len(http_errors)}"
+                        b_actual = (payload.get("actual") or "人工按向导实测发现不符合预期") + err_note
+                        bid = _save_bug_ticket(
+                            run_id=run_id,
+                            title=b_title,
+                            url=page.url,
+                            expected=cur.get("expect") or "",
+                            actual=b_actual,
+                            shot_path=str(shot_file) if shot_file.exists() else "",
+                        )
+                        state["results"].append({"step": state["index"] + 1, "title": cur.get("title", ""), "status": "BUG_REPRODUCED", "bug_id": bid})
+                        state["notice"] = f"已截图并写入工单池：{bid}"
+                        sync_ui(relocate=False)
+                except Exception as loop_ex:
+                    print(f"GUIDE_STEP_ERR: {loop_ex}", flush=True)
+                    state["notice"] = f"操作遇到页面波动：{str(loop_ex)[:50]}（窗口已保持，可手动操作）"
                     try:
-                        page.screenshot(path=str(shot_file))
+                        sync_ui(relocate=False)
                     except Exception:
                         pass
-                    b_title = payload.get("title") or f"人工实测异常：{cur.get('title') or cur.get('action')}"
-                    err_note = ""
-                    if http_errors or console_errors:
-                        err_note = f" | F12/HTTP异常数: {len(console_errors)}/{len(http_errors)}"
-                    b_actual = (payload.get("actual") or "人工按向导实测发现不符合预期") + err_note
-                    bid = _save_bug_ticket(
-                        run_id=run_id,
-                        title=b_title,
-                        url=page.url,
-                        expected=cur.get("expect") or "",
-                        actual=b_actual,
-                        shot_path=str(shot_file) if shot_file.exists() else "",
-                    )
-                    state["results"].append({"step": state["index"] + 1, "title": cur.get("title", ""), "status": "BUG_REPRODUCED", "bug_id": bid})
-                    state["notice"] = f"已截图并写入工单池：{bid}"
-                    sync_ui(relocate=False)
             else:
                 try:
                     page.wait_for_timeout(150)
                 except Exception:
-                    break
+                    if page.is_closed():
+                        break
+                    time.sleep(0.15)
 
         try:
             context.close()
