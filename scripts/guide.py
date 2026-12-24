@@ -476,6 +476,19 @@ def run_guide(case_path: Path, headless_test: bool = False):
                 state["notice"] = "⚠️ 高危删除步骤禁止自动执行，请人工核对目标并确认无误后再手动操作！"
                 return
             act = str(step.get("action") or "").lower()
+            if act == "ensure_login" or "/login" in (page.url or "").lower():
+                state["login_auto_fails"] = state.get("login_auto_fails", 0)
+                if state["login_auto_fails"] >= 2:
+                    state["notice"] = "🔑 密码多次错误，已停止自动登录（防锁号），请直接手动输入账号密码登录后点「下一步」"
+                    return
+                try:
+                    body_txt = page.evaluate("() => document.body ? document.body.innerText.slice(0, 600) : ''")
+                    if re.search(r"密码错误|账号或密码|登录失败|验证码|锁定|invalid|incorrect", body_txt, re.I):
+                        state["login_auto_fails"] += 1
+                        state["notice"] = "🔑 检测到密码错误/验证码提示，已转为人工手动登录（防锁号），请手动登录后点「下一步」"
+                        return
+                except Exception:
+                    pass
             try:
                 if act == "goto" and step.get("url"):
                     page.goto(step["url"], wait_until="domcontentloaded", timeout=20000)
