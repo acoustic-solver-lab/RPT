@@ -45,15 +45,15 @@
 
 ---
 
-## 真实开源标杆实测基准：OrangeHRM OS 5.7（本地自托管）
+## 真实开源标杆实测基准：OrangeHRM OS 5.7
 
-为了用客观数据说话，我们在本地 Docker 自托管了全球公认的开源企业 HR 后台 [**OrangeHRM OS 5.7**](https://github.com/orangehrm/orangehrm)（`mariadb:10.11`，端口 `127.0.0.1:8088`），用 RPT 真机完整跑完一套 **22 步端到端企业中后台业务流**（完整结构化用例源码见 [`cases/orangehrm-57-benchmark.json`](./cases/orangehrm-57-benchmark.json)）。
+为了用客观数据说话，我们在本地独立部署了全球公认的开源企业 HR 后台 [**OrangeHRM OS 5.7**](https://github.com/orangehrm/orangehrm)，用 RPT 真机完整跑完一套 **22 步端到端企业中后台业务流**（完整结构化用例源码见 [`cases/orangehrm-57-benchmark.json`](./cases/orangehrm-57-benchmark.json)）。
 
 ### 本次具体测了什么？（6 阶段 22 步实测明细）
 
 | 阶段 | 步骤范围 | 具体操作内容 | 验证点与实测结果 |
 |---|---|---|---|
-| **1. 登录认证** | 步骤 1–5 | 打开 `127.0.0.1:8088/web/index.php/auth/login` → 填入 `Admin` / `Admin@1234` → 点击 Login | 成功跳转 `/dashboard/index`，无接口报错 |
+| **1. 登录认证** | 步骤 1–5 | 打开 OrangeHRM 登录页 → 填入管理员账号密码 → 点击 Login | 成功跳转 `/dashboard/index`，无接口报错 |
 | **2. 仪表盘与 F12 巡检** | 步骤 6 | 1920×1080 画面核查 Dashboard 全部卡片与图表渲染 | Console 报错 `0`，HTTP 4xx/5xx `0` |
 | **3. PIM 新增测试员工** | 步骤 7–13 | 进左侧 `PIM` → 点 `Add` → 填 `First Name = TEST-RPT`、`Last Name = Benchmark` → 点 `Save` | 表单提交返回 200，正常触发落库 |
 | **4. 数据持久化核验** | 步骤 14 | 自动跳转 `/pim/viewPersonalDetails/empNumber/2` 核查个人档案页 | `TEST-RPT Benchmark` 档案与员工号 `0002` 完整落库 |
