@@ -1151,6 +1151,250 @@ def start_guide(case_file: str):
     return ok, msg
 
 
+def _build_generic_portable_py() -> str:
+    return '''#!/usr/bin/env python3
+"""RPT Exported Portable Step-by-Step Coach (Zero-RPT Standalone)."""
+import json, os, shutil, subprocess, sys, tkinter as tk, webbrowser, zipfile
+from datetime import datetime
+from pathlib import Path
+from tkinter import messagebox, simpledialog
+
+try:
+    from PIL import ImageGrab
+    HAS_PIL = True
+except Exception:
+    HAS_PIL = False
+
+APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+CASE_FILE = APP_DIR / "case.json"
+
+
+def main():
+    if not CASE_FILE.exists():
+        messagebox.showerror("缺少用例文件", f"未找到 {CASE_FILE}")
+        return
+    data = json.loads(CASE_FILE.read_text(encoding="utf-8-sig"))
+    steps = data.get("terminal_steps") or data.get("steps") or []
+    if not steps:
+        messagebox.showerror("空用例", "case.json 中没有可执行步骤")
+        return
+    base_url = data.get("base_url", "")
+    ssh_host = data.get("ssh_host", "") or (data.get("env") or {}).get("ssh_host", "")
+    if ssh_host and (data.get("mode") == "terminal" or data.get("target_type") == "terminal"):
+        wt = shutil.which("wt.exe") or shutil.which("wt")
+        if wt:
+            subprocess.Popen([wt, "-w", "new", "--title", f"部署终端 ({ssh_host})", "ssh", "-o", "ServerAliveInterval=15", ssh_host])
+        elif os.name == "nt":
+            subprocess.Popen(["powershell.exe", "-NoExit", "-Command", f"ssh -o ServerAliveInterval=15 {ssh_host}"], creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+    idx = [0]
+    root = tk.Tk()
+    root.title(f"便携向导 — {data.get('name', 'RPT Case')}")
+    root.attributes("-topmost", True)
+    root.configure(bg="#0f172a")
+    w, h = 660, 420
+    sw = root.winfo_screenwidth()
+    root.geometry(f"{w}x{h}+{max(20, sw - w - 28)}+28")
+
+    lbl_phase = tk.Label(root, text="", bg="#1d4ed8", fg="#fff", font=("Microsoft YaHei UI", 10, "bold"), padx=10, pady=4)
+    lbl_phase.pack(anchor="w", padx=14, pady=(12, 4))
+    lbl_title = tk.Label(root, text="", bg="#0f172a", fg="#f8fafc", font=("Microsoft YaHei UI", 12, "bold"), wraplength=620, justify="left")
+    lbl_title.pack(anchor="w", padx=14, pady=(2, 4))
+    lbl_guide = tk.Label(root, text="", bg="#0f172a", fg="#cbd5e1", font=("Microsoft YaHei UI", 10), wraplength=620, justify="left")
+    lbl_guide.pack(anchor="w", padx=14, pady=(0, 6))
+    txt_cmd = tk.Text(root, height=3, bg="#020617", fg="#38bdf8", font=("Consolas", 10), relief="flat", wrap="word", padx=8, pady=6)
+    txt_cmd.pack(fill="x", padx=14, pady=(0, 6))
+    lbl_expect = tk.Label(root, text="", bg="#1e293b", fg="#86efac", font=("Microsoft YaHei UI", 9), wraplength=620, justify="left", padx=8, pady=5)
+    lbl_expect.pack(fill="x", padx=14, pady=(0, 6))
+    lbl_toast = tk.Label(root, text="", bg="#0f172a", fg="#fbbf24", font=("Microsoft YaHei UI", 9))
+    lbl_toast.pack(anchor="w", padx=14)
+    btns = tk.Frame(root, bg="#0f172a")
+    btns.pack(fill="x", padx=14, pady=(8, 12))
+
+    def step_cmd(st):
+        return st.get("cmd") or st.get("url") or base_url or ""
+
+    def do_action():
+        st = steps[idx[0]]
+        val = step_cmd(st)
+        if val.startswith("http://") or val.startswith("https://"):
+            webbrowser.open(val)
+            root.clipboard_clear(); root.clipboard_append(val)
+            lbl_toast.config(text=f"🌐 已打开 {val}")
+        elif val:
+            root.clipboard_clear(); root.clipboard_append(val)
+            lbl_toast.config(text="✅ 已复制到剪贴板")
+
+    def export_issue():
+        st = steps[idx[0]]
+        actual = simpledialog.askstring("标记异常打包", f"步骤：{st.get('title', '')}\\n请输入报错现象：", parent=root)
+        if actual is None:
+            return
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        out_dir = APP_DIR / "issue_report"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shot = out_dir / f"ISSUE-{ts}.png"
+        if HAS_PIL:
+            root.withdraw(); root.update()
+            try:
+                ImageGrab.grab().save(str(shot))
+            finally:
+                root.deiconify(); root.attributes("-topmost", True)
+        zp = out_dir / f"ISSUE-{ts}.zip"
+        with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("report.json", json.dumps({"step": idx[0] + 1, "title": st.get("title", ""), "cmd_or_url": step_cmd(st), "actual": actual}, ensure_ascii=False, indent=2))
+            if shot.exists():
+                zf.write(shot, arcname="screenshot.png")
+                shot.unlink(missing_ok=True)
+        messagebox.showinfo("已生成异常包", f"异常排查包已保存：\\n{zp}", parent=root)
+
+    def render():
+        st = steps[idx[0]]
+        val = step_cmd(st)
+        lbl_phase.config(text=f"第 {idx[0]+1} / {len(steps)} 步")
+        lbl_title.config(text=st.get("title") or st.get("action") or f"步骤 {idx[0]+1}")
+        lbl_guide.config(text=st.get("guide") or "按下方命令/网址操作并核对验收点。")
+        txt_cmd.config(state="normal"); txt_cmd.delete("1.0", "end"); txt_cmd.insert("1.0", val); txt_cmd.config(state="disabled")
+        lbl_expect.config(text="验收点：" + (st.get("expect") or "无报错且符合预期"))
+        btn_act.config(text=("🌐 打开页面" if val.startswith("http") else "📋 复制命令"))
+        btn_prev.config(state=("normal" if idx[0] > 0 else "disabled"))
+        btn_next.config(text=("🎉 完成" if idx[0] == len(steps) - 1 else "下一步 →"))
+        lbl_toast.config(text="")
+
+    btn_prev = tk.Button(btns, text="← 上一步", command=lambda: (idx.__setitem__(0, max(0, idx[0]-1)), render()), bg="#334155", fg="#fff", relief="flat", padx=10, pady=5)
+    btn_prev.pack(side="left")
+    btn_act = tk.Button(btns, text="📋 复制命令", command=do_action, bg="#2563eb", fg="#fff", relief="flat", padx=10, pady=5)
+    btn_act.pack(side="left", padx=6)
+    tk.Button(btns, text="🐞 标记异常打包", command=export_issue, bg="#dc2626", fg="#fff", relief="flat", padx=10, pady=5).pack(side="left", padx=6)
+    btn_next = tk.Button(btns, text="下一步 →", command=lambda: (idx.__setitem__(0, min(len(steps)-1, idx[0]+1)), render()), bg="#16a34a", fg="#fff", relief="flat", padx=12, pady=5)
+    btn_next.pack(side="right")
+    render()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def export_case_bundle(case_file: str, fmt: str = "portable"):
+    """Export a case as either a standalone portable ZIP or an importable RPT bundle ZIP."""
+    import io, zipfile
+    fname = Path(case_file).name
+    p = CASES_DIR / fname
+    if not p.exists():
+        alt = TERM_RUNTIME_DIR / "cases" / fname
+        if alt.exists():
+            p = alt
+        else:
+            return None, None, f"用例不存在: {fname}"
+
+    try:
+        case_data = json.loads(p.read_text(encoding="utf-8-sig"))
+    except Exception as e:
+        return None, None, f"读取用例失败: {e}"
+
+    sanitized = json.loads(json.dumps(case_data))
+    if isinstance(sanitized.get("env"), dict):
+        sanitized["env"]["repo_dir"] = ""
+
+    stem = p.stem
+    if fmt == "portable":
+        # Prefer prebuilt zero-Python .exe portable zip if available for CALT RC10 all-in-one
+        prebuilt = Path(r"C:\Users\Lenovo\pgfix-wt\dist\CALT-K8s-RC10-独立部署向导.zip")
+        if fname == "calt-k8s-rc10-guided-all-in-one.json" and prebuilt.exists():
+            return prebuilt.read_bytes(), "CALT-K8s-RC10-独立部署向导.zip", ""
+
+        buf = io.BytesIO()
+        bat = '@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\nwhere py >nul 2>nul && (start "" py -3 "%~dp0coach_portable.py") || (start "" python "%~dp0coach_portable.py")\r\n'
+        readme = (
+            f"便携向导包：{case_data.get('name', stem)}\n"
+            "====================================\n"
+            "1. 解压本压缩包到任意目录。\n"
+            "2. 双击「双击启动向导.bat」（或运行 python coach_portable.py）。\n"
+            "3. 跟着置顶浮窗逐步操作；遇到异常点「标记异常打包」，把 issue_report/ 里的 ZIP 发给研发即可。\n"
+        )
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("case.json", json.dumps(sanitized, ensure_ascii=False, indent=2))
+            zf.writestr("coach_portable.py", _build_generic_portable_py())
+            zf.writestr("双击启动向导.bat", bat)
+            zf.writestr("使用说明.txt", readme)
+        return buf.getvalue(), f"{stem}-便携向导包.zip", ""
+
+    # fmt == "rpt"
+    buf = io.BytesIO()
+    is_term = (case_data.get("mode") == "terminal" or case_data.get("target_type") == "terminal")
+    readme = (
+        f"RPT 完整录屏向导包：{case_data.get('name', stem)}\n"
+        "================================================\n"
+        "导入方法（10 秒）：\n"
+        "1. 打开对方电脑上的 RPT 看板（默认 http://127.0.0.1:39899）。\n"
+        "2. 在「0-Token 回放用例」右上角点击「📥 导入向导」，直接选择本 ZIP 压缩包。\n"
+        "3. 导入完成后点「人工向导」启动；如为终端部署向导，点右上角「⚙ 改现场参数」即可切换现场 IP。\n"
+    )
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"cases/{fname}", json.dumps(sanitized, ensure_ascii=False, indent=2))
+        if is_term and TERM_COACH_PY.exists():
+            zf.write(TERM_COACH_PY, arcname="scripts/term_coach.py")
+        zf.writestr("导入与使用说明.txt", readme)
+    return buf.getvalue(), f"{stem}-RPT录屏向导包.zip", ""
+
+
+def import_case_bundle(filename: str, b64_content: str):
+    """Import a .json case or .zip RPT bundle directly into RPT cases/ (and scripts/term_coach.py if included)."""
+    import base64, io, zipfile
+    if not filename or not b64_content:
+        return False, "缺少文件名或文件内容", []
+    try:
+        raw = base64.b64decode(b64_content)
+    except Exception as e:
+        return False, f"Base64 解码失败: {e}", []
+
+    CASES_DIR.mkdir(parents=True, exist_ok=True)
+    imported = []
+    lower = filename.lower()
+    if lower.endswith(".json"):
+        try:
+            data = json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(data, dict):
+                return False, "JSON 顶层必须是对象", []
+        except Exception as e:
+            return False, f"JSON 格式错误: {e}", []
+        safe_name = re.sub(r"[^a-zA-Z0-9._\-\u4e00-\u9fa5]+", "-", Path(filename).name)
+        if not safe_name.endswith(".json"):
+            safe_name += ".json"
+        (CASES_DIR / safe_name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        imported.append(safe_name)
+        return True, f"已导入用例：{safe_name}", imported
+
+    if lower.endswith(".zip"):
+        try:
+            zf = zipfile.ZipFile(io.BytesIO(raw))
+        except Exception as e:
+            return False, f"ZIP 解析失败: {e}", []
+        with zf:
+            for member in zf.namelist():
+                norm = member.replace("\\", "/")
+                if norm.endswith("/") or ".." in norm:
+                    continue
+                if norm.endswith(".json") and (norm.startswith("cases/") or "/" not in norm):
+                    content = zf.read(member)
+                    try:
+                        data = json.loads(content.decode("utf-8-sig"))
+                    except Exception:
+                        continue
+                    safe_name = re.sub(r"[^a-zA-Z0-9._\-\u4e00-\u9fa5]+", "-", Path(norm).name)
+                    (CASES_DIR / safe_name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    imported.append(safe_name)
+                elif norm.endswith("term_coach.py") and TERM_COACH_PY.parent.exists():
+                    TERM_COACH_PY.write_bytes(zf.read(member))
+        if not imported:
+            return False, "ZIP 包里没有找到可导入的 .json 用例文件", []
+        return True, f"已成功导入 {len(imported)} 个向导用例：{', '.join(imported)}", imported
+
+    return False, "仅支持导入 .json 用例文件或 .zip RPT 向导包", []
+
+
 def open_trace_viewer(run_id: str):
     trace = RUNS_DIR / Path(run_id).name / "trace.zip"
     if not trace.exists():
@@ -1764,6 +2008,8 @@ HTML_PAGE = r"""<!doctype html>
             <div class="card-head">
               <h2 class="card-title">0-Token 回放用例</h2>
               <div class="btns">
+                <input type="file" id="importCaseInput" accept=".json,.zip" style="display:none;" onchange="handleImportCase(this)">
+                <button onclick="document.getElementById('importCaseInput').click()" style="padding:4px 9px;font-size:12px;" title="导入他人分享的 .json 用例或 RPT .zip 向导包">📥 导入向导</button>
                 <select id="slowMs" style="padding:4px 8px;font-size:12px;">
                   <option value="1100">慢速 (1.1s)</option>
                   <option value="600" selected>标准 (0.6s)</option>
@@ -1825,14 +2071,33 @@ HTML_PAGE = r"""<!doctype html>
               </div>
             </details>
 
-            <div class="filter-bar">
+            <div class="filter-bar" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
               <div class="pill-group" id="bugFilterPills">
-                <button class="pill-btn active" onclick="setBugFilter('ALL', this)">全部</button>
-                <button class="pill-btn" onclick="setBugFilter('OPEN', this)">待处理</button>
-                <button class="pill-btn" onclick="setBugFilter('FIXED', this)">已核销</button>
-                <button class="pill-btn" onclick="setBugFilter('STILL_BROKEN', this)">已打回</button>
+                <button class="pill-btn active" data-filter="ALL" onclick="setBugFilter('ALL', this)">全部</button>
+                <button class="pill-btn" data-filter="OPEN" onclick="setBugFilter('OPEN', this)">待处理</button>
+                <button class="pill-btn" data-filter="IN_PROGRESS" onclick="setBugFilter('IN_PROGRESS', this)">处理中</button>
+                <button class="pill-btn" data-filter="FIXED" onclick="setBugFilter('FIXED', this)">已核销</button>
+                <button class="pill-btn" data-filter="STILL_BROKEN" onclick="setBugFilter('STILL_BROKEN', this)">已打回</button>
               </div>
-              <input id="bugSearch" class="inp" oninput="BUG_PAGE=1;renderBugs()" style="width:190px;padding:4px 9px;" placeholder="搜索工单..." />
+              <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:220px;justify-content:flex-end;">
+                <input id="bugSearch" class="inp" oninput="BUG_PAGE=1;renderBugs()" style="flex:1;min-width:180px;max-width:300px;padding:4px 9px;" placeholder="搜标题 / 现象 / URL / 批次 / 单号..." />
+              </div>
+            </div>
+            <div class="filter-bar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:7px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+              <select id="bugSiteFilter" onchange="BUG_SITE=this.value;BUG_PAGE=1;renderBugs()" style="padding:4px 8px;font-size:12px;max-width:230px;" title="按项目/站点分组筛选">
+                <option value="ALL">全部项目 / 站点</option>
+              </select>
+              <select id="bugRunFilter" onchange="BUG_RUN=this.value;BUG_PAGE=1;renderBugs()" style="padding:4px 8px;font-size:12px;max-width:260px;" title="按测试批次筛选">
+                <option value="ALL">全部测试批次</option>
+              </select>
+              <select id="bugSort" onchange="BUG_SORT=this.value;BUG_PAGE=1;renderBugs()" style="padding:4px 8px;font-size:12px;" title="排序方式">
+                <option value="newest">最新优先</option>
+                <option value="oldest">最早优先</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:2px 4px;">
+                <input type="checkbox" id="bugHasVidOnly" onchange="BUG_HAS_VID=this.checked;BUG_PAGE=1;renderBugs()" /> 仅看有录屏
+              </label>
+              <button id="bugResetBtn" onclick="resetBugFilters()" style="padding:3px 9px;font-size:12px;margin-left:auto;display:none;">重置筛选</button>
             </div>
 
             <div id="bugsList">暂无缺陷工单</div>
@@ -1878,15 +2143,74 @@ HTML_PAGE = r"""<!doctype html>
   <img id="imgModalEl" class="lightbox-img" src="" alt="evidence" />
 </div>
 
+<div id="exportModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:9999;align-items:center;justify-content:center;" onclick="if(event.target===this)closeExportModal()">
+  <div style="background:#fff;border-radius:14px;max-width:520px;width:92%;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,.28);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3 style="margin:0;font-size:16px;color:#0f172a;">📤 导出向导分享给他人</h3>
+      <button onclick="closeExportModal()" style="border:none;background:#f1f5f9;border-radius:8px;padding:4px 10px;cursor:pointer;">✕</button>
+    </div>
+    <div id="exportModalCaseName" style="font-size:13px;color:#475569;margin-bottom:14px;"></div>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;background:#f8fafc;">
+        <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:4px;">1. 独立便携版（发给客户 / 未装 RPT 的人）</div>
+        <div style="font-size:12px;color:#64748b;margin-bottom:10px;">对方无需安装 RPT（RC10 用例内含免 Python .exe，双击即用），启动时填现场 IP 自动替换全部步骤，报错可一键截屏打包发回。</div>
+        <button class="primary" style="padding:6px 14px;font-size:13px;" onclick="downloadExport('portable')">📦 下载独立便携版 (.zip)</button>
+      </div>
+      <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;background:#f8fafc;">
+        <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:4px;">2. RPT 完整录屏包（发给已装 RPT 的同事）</div>
+        <div style="font-size:12px;color:#64748b;margin-bottom:10px;">对方在自己 RPT 看板点「📥 导入向导」选中此包即可导入，支持浏览器红框指导、MP4 录屏留档、参数动态切换与工单闭环。</div>
+        <button style="padding:6px 14px;font-size:13px;background:#059669;color:#fff;border:none;border-radius:8px;cursor:pointer;" onclick="downloadExport('rpt')">🎬 下载 RPT 完整录屏包 (.zip)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
+let EXPORT_TARGET_FILE = '';
+function openExportModal(file, name) {
+  EXPORT_TARGET_FILE = file;
+  document.getElementById('exportModalCaseName').textContent = '当前用例：' + name + '（' + file + '）';
+  document.getElementById('exportModal').style.display = 'flex';
+}
+function closeExportModal() {
+  document.getElementById('exportModal').style.display = 'none';
+}
+function downloadExport(fmt) {
+  if (!EXPORT_TARGET_FILE) return;
+  const url = '/api/cases/export?file=' + encodeURIComponent(EXPORT_TARGET_FILE) + '&format=' + encodeURIComponent(fmt);
+  window.location.href = url;
+  closeExportModal();
+}
+async function handleImportCase(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const b64 = String(reader.result || '').split(',')[1] || '';
+      const res = await api('/api/cases/import', { filename: f.name, content_b64: b64 });
+      alert(res.message || (res.ok ? '导入成功' : '导入失败'));
+      if (res.ok) refreshAll();
+    } catch (e) {
+      alert('导入失败：' + e);
+    } finally {
+      input.value = '';
+    }
+  };
+  reader.readAsDataURL(f);
+}
 let CURRENT_MODE = localStorage.getItem('qa_mode_web') || 'web';
 let CURRENT_VIEW = 'overview';
 let ALL_BUGS_CACHE = [];
 let ALL_RUNS_CACHE = [];
 let ALL_CASES_CACHE = [];
 let BUG_FILTER = 'ALL';
+let BUG_SITE = 'ALL';
+let BUG_RUN = 'ALL';
+let BUG_SORT = 'newest';
+let BUG_HAS_VID = false;
 let BUG_PAGE = 1;
-let BUG_PAGE_SIZE = 4;
+let BUG_PAGE_SIZE = 8;
 let RUN_PAGE = 1;
 let RUN_PAGE_SIZE = 5;
 let CASE_PAGE = 1;
@@ -1902,7 +2226,7 @@ function escHtml(s) {
 }
 
 function setBugPage(p) { BUG_PAGE = Math.max(1, p); renderBugs(); }
-function setBugPageSize(sz) { BUG_PAGE_SIZE = Number(sz) || 4; BUG_PAGE = 1; renderBugs(); }
+function setBugPageSize(sz) { BUG_PAGE_SIZE = Number(sz) || 8; BUG_PAGE = 1; renderBugs(); }
 function setRunPage(p) { RUN_PAGE = Math.max(1, p); renderRuns(); }
 function setCasePage(p) { CASE_PAGE = Math.max(1, p); renderCases(); }
 
@@ -2352,13 +2676,114 @@ document.addEventListener('click', () => {
   document.querySelectorAll('.export-pop.open').forEach(p => p.classList.remove('open'));
 });
 
+function getBugSite(b) {
+  if (!b) return '未分类项目';
+  if (b.target_type === 'terminal') return '终端托管 (Terminal)';
+  const raw = String(b.url || '').trim();
+  if (!raw) return '未分类项目';
+  try {
+    const u = new URL(raw.includes('://') ? raw : ('http://' + raw));
+    return u.host || '未分类项目';
+  } catch {
+    return raw.slice(0, 32) || '未分类项目';
+  }
+}
+
+function populateBugFilters() {
+  const bugs = ALL_BUGS_CACHE || [];
+  const cnts = {
+    ALL: bugs.length,
+    OPEN: bugs.filter(b => b.status === 'OPEN').length,
+    IN_PROGRESS: bugs.filter(b => String(b.status || '').startsWith('FIXING_') || String(b.status || '').startsWith('QUEUED_') || b.status === 'VERIFYING').length,
+    FIXED: bugs.filter(b => b.status === 'FIXED').length,
+    STILL_BROKEN: bugs.filter(b => b.status === 'STILL_BROKEN').length,
+  };
+  const labels = { ALL: '全部', OPEN: '待处理', IN_PROGRESS: '处理中', FIXED: '已核销', STILL_BROKEN: '已打回' };
+  document.querySelectorAll('#bugFilterPills .pill-btn').forEach(btn => {
+    const f = btn.getAttribute('data-filter');
+    if (f && labels[f]) btn.textContent = `${labels[f]} (${cnts[f] || 0})`;
+  });
+
+  const siteEl = document.getElementById('bugSiteFilter');
+  if (siteEl) {
+    const siteMap = {};
+    bugs.forEach(b => {
+      const s = getBugSite(b);
+      siteMap[s] = (siteMap[s] || 0) + 1;
+    });
+    const sites = Object.entries(siteMap).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    siteEl.innerHTML = `<option value="ALL">全部项目 / 站点 (${bugs.length})</option>` +
+      sites.map(([s, c]) => `<option value="${escHtml(s)}">${escHtml(s)} (${c})</option>`).join('');
+    if (BUG_SITE !== 'ALL' && !siteMap[BUG_SITE]) BUG_SITE = 'ALL';
+    siteEl.value = BUG_SITE;
+  }
+
+  const runEl = document.getElementById('bugRunFilter');
+  if (runEl) {
+    const runMap = {};
+    const runLatest = {};
+    bugs.forEach(b => {
+      const mr = getRunForBug(b);
+      const rid = (mr && mr.id) || b.run_id || '';
+      if (!rid) return;
+      runMap[rid] = (runMap[rid] || 0) + 1;
+      const t = String(b.created_at || '');
+      if (!runLatest[rid] || t > runLatest[rid]) runLatest[rid] = t;
+    });
+    const runs = Object.entries(runMap).sort((a, b) => (runLatest[b[0]] || '').localeCompare(runLatest[a[0]] || '') || b[0].localeCompare(a[0]));
+    runEl.innerHTML = `<option value="ALL">全部测试批次 (${runs.length} 批)</option>` +
+      runs.map(([rid, c]) => `<option value="${escHtml(rid)}">${escHtml(rid)} (${c})</option>`).join('');
+    if (BUG_RUN !== 'ALL' && !runMap[BUG_RUN]) BUG_RUN = 'ALL';
+    runEl.value = BUG_RUN;
+  }
+}
+
+function resetBugFilters() {
+  BUG_FILTER = 'ALL';
+  BUG_SITE = 'ALL';
+  BUG_RUN = 'ALL';
+  BUG_SORT = 'newest';
+  BUG_HAS_VID = false;
+  BUG_PAGE = 1;
+  const inp = document.getElementById('bugSearch'); if (inp) inp.value = '';
+  const siteEl = document.getElementById('bugSiteFilter'); if (siteEl) siteEl.value = 'ALL';
+  const runEl = document.getElementById('bugRunFilter'); if (runEl) runEl.value = 'ALL';
+  const sortEl = document.getElementById('bugSort'); if (sortEl) sortEl.value = 'newest';
+  const vidEl = document.getElementById('bugHasVidOnly'); if (vidEl) vidEl.checked = false;
+  document.querySelectorAll('#bugFilterPills .pill-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
+  renderBugs();
+}
+
+function filterIssuesBySite(site) {
+  switchView('issues');
+  BUG_SITE = site || 'ALL';
+  BUG_PAGE = 1;
+  const siteEl = document.getElementById('bugSiteFilter');
+  if (siteEl) siteEl.value = BUG_SITE;
+  renderBugs();
+}
+
 function filterIssuesByRun(runId) {
   switchView('issues');
-  const inp = document.getElementById('bugSearch');
-  if (inp) inp.value = runId || '';
   BUG_FILTER = 'ALL';
+  BUG_SITE = 'ALL';
+  BUG_HAS_VID = false;
   BUG_PAGE = 1;
+  const inp = document.getElementById('bugSearch');
+  const siteEl = document.getElementById('bugSiteFilter'); if (siteEl) siteEl.value = 'ALL';
+  const vidEl = document.getElementById('bugHasVidOnly'); if (vidEl) vidEl.checked = false;
   document.querySelectorAll('#bugFilterPills .pill-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
+  const runEl = document.getElementById('bugRunFilter');
+  const hasOpt = runEl && Array.from(runEl.options).some(o => o.value === runId);
+  if (hasOpt) {
+    BUG_RUN = runId;
+    runEl.value = runId;
+    if (inp) inp.value = '';
+  } else {
+    BUG_RUN = 'ALL';
+    if (runEl) runEl.value = 'ALL';
+    if (inp) inp.value = runId || '';
+  }
   renderBugs();
 }
 
@@ -2386,12 +2811,35 @@ function renderBugs() {
   const bEl = document.getElementById('bugsList');
   if (!bEl) return;
   const kw = (document.getElementById('bugSearch')?.value || '').trim().toLowerCase();
+  const hasAnyFilter = BUG_FILTER !== 'ALL' || BUG_SITE !== 'ALL' || BUG_RUN !== 'ALL' || BUG_HAS_VID || !!kw || BUG_SORT !== 'newest';
+  const resetBtn = document.getElementById('bugResetBtn');
+  if (resetBtn) resetBtn.style.display = hasAnyFilter ? 'inline-block' : 'none';
+
   const list = ALL_BUGS_CACHE.filter(b => {
-    if (BUG_FILTER !== 'ALL' && b.status !== BUG_FILTER) return false;
-    if (kw && !(`${b.id} ${b.title} ${b.url} ${b.run_id || ''}`).toLowerCase().includes(kw)) return false;
+    const st = String(b.status || '');
+    if (BUG_FILTER === 'IN_PROGRESS') {
+      if (!(st.startsWith('FIXING_') || st.startsWith('QUEUED_') || st === 'VERIFYING')) return false;
+    } else if (BUG_FILTER !== 'ALL' && st !== BUG_FILTER) {
+      return false;
+    }
+    if (BUG_SITE !== 'ALL' && getBugSite(b) !== BUG_SITE) return false;
+    const matchedRun = getRunForBug(b);
+    const effectiveRunId = (matchedRun && matchedRun.id) || b.run_id || '';
+    if (BUG_RUN !== 'ALL' && effectiveRunId !== BUG_RUN) return false;
+    if (BUG_HAS_VID && !(matchedRun && matchedRun.video)) return false;
+    if (kw) {
+      const hay = `${b.id || ''} ${b.title || ''} ${b.url || ''} ${effectiveRunId} ${b.actual || ''} ${b.expected || ''} ${b.level || ''}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
     return true;
+  }).sort((a, b) => {
+    const ta = String(a.created_at || '');
+    const tb = String(b.created_at || '');
+    return BUG_SORT === 'oldest' ? ta.localeCompare(tb) : tb.localeCompare(ta);
   });
+
   const total = list.length;
+  const allTotal = (ALL_BUGS_CACHE || []).length;
   const totalPages = Math.max(1, Math.ceil(total / BUG_PAGE_SIZE));
   if (BUG_PAGE > totalPages) BUG_PAGE = totalPages;
   const start = (BUG_PAGE - 1) * BUG_PAGE_SIZE;
@@ -2402,10 +2850,14 @@ function renderBugs() {
     const title = escHtml(b.title);
     const actual = escHtml((b.actual || '-').slice(0, 120));
     const status = escHtml(b.status);
+    const siteName = getBugSite(b);
+    const safeSiteJs = siteName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const shotUrl = b.screenshot_url ? escHtml(b.screenshot_url) : '';
     const vShotUrl = b.verify_screenshot_url ? escHtml(b.verify_screenshot_url) : '';
     const safeTitleJs = String(b.id + ' ' + b.title).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/</g, '&lt;');
     const matchedRun = getRunForBug(b);
+    const effectiveRunId = (matchedRun && matchedRun.id) || b.run_id || '';
+    const safeRunJs = effectiveRunId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     let vidBtn = '';
     if (matchedRun && matchedRun.video) {
       const mrid = escHtml(matchedRun.id);
@@ -2429,8 +2881,9 @@ function renderBugs() {
         <div class="issue-detail">
           <div class="kv-line">${actual}</div>
           <div class="meta">
+            <span class="badge b-info" style="cursor:pointer;font-weight:500;" title="点击按此项目筛选" onclick="filterIssuesBySite('${safeSiteJs}')">${escHtml(siteName)}</span>
             <span class="mono">${bid}</span>
-            ${matchedRun ? `<span class="mono">${escHtml(matchedRun.id)}</span>` : ''}
+            ${effectiveRunId ? `<span class="mono" style="cursor:pointer;text-decoration:underline dotted;" title="点击按此批次筛选" onclick="filterIssuesByRun('${safeRunJs}')">${escHtml(effectiveRunId)}</span>` : ''}
             <span>${escHtml(b.created_at || '')}</span>
           </div>
           <div class="btns" style="margin-top:4px;">
@@ -2444,16 +2897,17 @@ function renderBugs() {
         </div>
       </div>
     </div>`;
-  }).join('') : '<div class="meta" style="padding:12px 0;">暂无匹配工单</div>';
+  }).join('') : '<div class="meta" style="padding:12px 0;">暂无匹配工单（可点击「重置筛选」查看全部）</div>';
 
   const pagerHtml = total > 0 ? `
     <div class="pager">
-      <span>共 ${total} 条 · 第 ${BUG_PAGE} / ${totalPages} 页</span>
+      <span>${hasAnyFilter ? `命中 ${total} / 共 ${allTotal} 条` : `共 ${total} 条`} · 第 ${BUG_PAGE} / ${totalPages} 页</span>
       <div class="btns">
         <select onchange="setBugPageSize(this.value)" style="padding:3px 6px;font-size:12px;">
-          <option value="4" ${BUG_PAGE_SIZE===4?'selected':''}>4 条/页</option>
           <option value="8" ${BUG_PAGE_SIZE===8?'selected':''}>8 条/页</option>
           <option value="15" ${BUG_PAGE_SIZE===15?'selected':''}>15 条/页</option>
+          <option value="30" ${BUG_PAGE_SIZE===30?'selected':''}>30 条/页</option>
+          <option value="100" ${BUG_PAGE_SIZE===100?'selected':''}>100 条/页</option>
         </select>
         <button onclick="setBugPage(${BUG_PAGE - 1})" ${BUG_PAGE <= 1 ? 'disabled' : ''}>上一页</button>
         <button onclick="setBugPage(${BUG_PAGE + 1})" ${BUG_PAGE >= totalPages ? 'disabled' : ''}>下一页</button>
@@ -2480,8 +2934,8 @@ function renderCases() {
       </div>
       <div class="btns" style="flex-shrink:0;">
         ${isTerm
-          ? `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="拉起真实终端并弹出分步向导浮窗，一步步指导操作">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runTermCase('${escHtml(c.file)}')">回放</button>`
-          : `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', false)">回放</button><button style="padding:4px 9px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="打开可见浏览器，一步步高亮带教人工测试，支持下一步/替我执行/现场标记异常建单">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', true)">静默</button>`}
+          ? `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="拉起真实终端并弹出分步向导浮窗，一步步指导操作">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runTermCase('${escHtml(c.file)}')">回放</button><button style="padding:4px 9px;font-size:12px;" onclick="openExportModal('${escHtml(c.file)}','${escHtml(c.name)}')" title="导出便携向导包（免RPT）或 RPT 完整录屏向导包分享给他人">📤 导出向导</button>`
+          : `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', false)">回放</button><button style="padding:4px 9px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="打开可见浏览器，一步步高亮带教人工测试，支持下一步/替我执行/现场标记异常建单">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', true)">静默</button><button style="padding:4px 9px;font-size:12px;" onclick="openExportModal('${escHtml(c.file)}','${escHtml(c.name)}')" title="导出便携向导包或 RPT 完整录屏向导包分享给他人">📤 导出向导</button>`}
       </div>
     </div>`;
   }).join('') : '<div class="meta">暂无用例</div>';
@@ -2772,6 +3226,7 @@ async function refreshAll() {
   if (document.getElementById('navCntBugs')) document.getElementById('navCntBugs').textContent = ALL_BUGS_CACHE.length;
   if (document.getElementById('navCntRuns')) document.getElementById('navCntRuns').textContent = runs.length;
   if (document.getElementById('navCntCases')) document.getElementById('navCntCases').textContent = cases.length;
+  populateBugFilters();
   renderBugs();
   renderCases();
   renderRuns();
@@ -3274,6 +3729,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+        elif p == "/api/cases/export":
+            qs = urllib.parse.parse_qs(parsed.query)
+            cf = (qs.get("file") or [""])[0]
+            fmt = (qs.get("format") or ["portable"])[0].lower()
+            raw, dl_name, err = export_case_bundle(cf, fmt)
+            if err or raw is None:
+                self._json({"ok": False, "message": err or "导出失败"}, 404)
+                return
+            encoded_name = urllib.parse.quote(dl_name)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f"attachment; filename=\"rpt-guide.zip\"; filename*=UTF-8''{encoded_name}")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
         elif p == "/api/job":
             with JOB_LOCK:
                 self._json({"jobs": list(JOBS.values())[-10:]})
@@ -3303,6 +3773,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/guide":
             ok, msg = start_guide(body.get("file", ""))
             self._json({"ok": ok, "message": msg})
+        elif self.path == "/api/cases/import":
+            ok, msg, imported = import_case_bundle(body.get("filename", ""), body.get("content_b64", ""))
+            self._json({"ok": ok, "message": msg, "imported": imported})
         elif self.path == "/api/emergent":
             ok, msg = start_emergent(
                 body.get("start_url", "http://localhost:3000"),
