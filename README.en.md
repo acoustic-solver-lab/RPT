@@ -38,7 +38,7 @@ Leave code generation to Claude Code / Codex and browser automation to Playwrigh
 
 Instead of archiving 85 MB raw recordings that fill up disks in days, RPT stores a **4.73 KB structured action script** (`1,000 runs < 5 MB`, Git-friendly for years) and re-shoots an identical **1080P H.264 MP4 in 28.7 seconds at 0 tokens** whenever needed.
 
-![OrangeHRM 5.7 Benchmark Card](./assets/benchmark-card.png)
+![OrangeHRM 5.7 Benchmark Card](./assets/benchmark-card-en.png)
 
 <div align="center">
 
@@ -89,9 +89,9 @@ Any recorded 0-token case turns into a live step-by-step browser coach for onboa
 - **5 Server-Side Anti-Slacking Gates**: `POST /api/bugs/verify-result` rejects `fixed=true` with HTTP 400 if no fresh post-fix screenshot (≥ 15 KB) is attached, if the original bug screenshot or an older image is reused, or if the verifier stayed on `/login` or the root `/` page.
 - **Role Separation**: Coding agents (`GET /api/bugs/next`) only fix code and hand off via `POST /api/bugs/notify-fixed` (`VERIFYING`); independent QA agents poll and verify with visual evidence.
 
-![RPT Enterprise Layered Architecture](./assets/arch-enterprise.png)
+![RPT Enterprise Layered Architecture](./assets/arch-enterprise-en.png)
 
-![RPT Cross-Functional Dev/QA BPMN Swimlane](./assets/workflow-swimlane.png)
+![RPT Cross-Functional Dev/QA BPMN Swimlane](./assets/workflow-swimlane-en.png)
 
 ---
 
