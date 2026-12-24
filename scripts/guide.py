@@ -60,80 +60,117 @@ COACH_INIT_JS = r"""
     st.id = '__rpt_coach_style';
     st.textContent = `
       @keyframes __rptPulse {
-        0%, 100% { box-shadow: 0 0 0 3px rgba(239,68,68,0.85), 0 0 18px rgba(239,68,68,0.55); }
-        50% { box-shadow: 0 0 0 6px rgba(239,68,68,0.45), 0 0 28px rgba(239,68,68,0.8); }
+        0%, 100% { box-shadow: 0 0 0 3px rgba(239,68,68,0.85), 0 0 16px rgba(239,68,68,0.45); }
+        50% { box-shadow: 0 0 0 6px rgba(239,68,68,0.38), 0 0 24px rgba(239,68,68,0.68); }
       }
       #__rpt_coach_bar {
-        position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
-        z-index: 2147483647; width: min(760px, 92vw);
-        background: linear-gradient(135deg, rgba(12,74,110,0.82), rgba(2,132,199,0.68));
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border: 1px solid rgba(186,230,253,0.45);
-        border-radius: 12px; padding: 12px 16px;
-        color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-        box-shadow: 0 12px 36px rgba(15,23,42,0.38);
+        position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+        z-index: 2147483647; width: min(440px, 90vw);
+        background: rgba(255, 255, 255, 0.74);
+        backdrop-filter: blur(10px) saturate(140%);
+        -webkit-backdrop-filter: blur(10px) saturate(140%);
+        border: 1px solid rgba(148, 163, 184, 0.45);
+        border-top: 3px solid #2563eb;
+        border-radius: 10px; padding: 9px 12px;
+        color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        box-shadow: 0 10px 28px rgba(15,23,42,0.14);
         user-select: none;
+        transition: background .15s ease, box-shadow .15s ease;
+      }
+      #__rpt_coach_bar:hover {
+        background: rgba(255, 255, 255, 0.93);
+        box-shadow: 0 14px 34px rgba(15,23,42,0.20);
+      }
+      #__rpt_coach_bar.anchored {
+        width: min(370px, 88vw);
+        border-top-color: #ef4444;
       }
       #__rpt_coach_bar * { box-sizing: border-box; }
+      #__rpt_coach_bar .rc-arrow {
+        display: none; position: absolute; width: 10px; height: 10px;
+        background: rgba(255, 255, 255, 0.84); transform: rotate(45deg);
+      }
+      #__rpt_coach_bar.arrow-bottom .rc-arrow {
+        display: block; bottom: -6px;
+        border-right: 1px solid rgba(148, 163, 184, 0.5); border-bottom: 1px solid rgba(148, 163, 184, 0.5);
+      }
+      #__rpt_coach_bar.arrow-top .rc-arrow {
+        display: block; top: -6px;
+        border-left: 1px solid #ef4444; border-top: 1px solid #ef4444;
+      }
+      #__rpt_coach_bar.arrow-left .rc-arrow {
+        display: block; left: -6px;
+        border-left: 1px solid rgba(148, 163, 184, 0.55); border-bottom: 1px solid rgba(148, 163, 184, 0.55);
+      }
+      #__rpt_coach_bar.arrow-right .rc-arrow {
+        display: block; right: -6px;
+        border-right: 1px solid rgba(148, 163, 184, 0.55); border-top: 1px solid rgba(148, 163, 184, 0.55);
+      }
       #__rpt_coach_bar .rc-head {
-        display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        cursor: move; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.16);
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        cursor: move; padding-bottom: 5px; border-bottom: 1px solid rgba(148, 163, 184, 0.28);
       }
       #__rpt_coach_bar .rc-badge {
-        display: inline-flex; align-items: center; gap: 6px;
-        background: rgba(15,23,42,0.45); border: 1px solid rgba(255,255,255,0.22);
-        border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700;
+        display: inline-flex; align-items: center; gap: 4px;
+        background: rgba(239, 246, 255, 0.85); color: #1d4ed8; border: 1px solid rgba(191, 219, 254, 0.9);
+        border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700;
+        white-space: nowrap;
+      }
+      #__rpt_coach_bar.anchored .rc-badge {
+        background: rgba(254, 242, 242, 0.88); color: #dc2626; border-color: rgba(254, 202, 202, 0.9);
       }
       #__rpt_coach_bar .rc-title {
-        font-size: 15px; font-weight: 700; margin: 8px 0 4px;
-        text-shadow: 0 1px 3px rgba(0,0,0,0.45);
+        font-size: 13.5px; font-weight: 700; margin: 6px 0 3px;
+        color: #0f172a; line-height: 1.35;
       }
       #__rpt_coach_bar .rc-guide {
-        font-size: 13.5px; line-height: 1.55; color: #f0f9ff;
-        text-shadow: 0 1px 2px rgba(0,0,0,0.4);
+        font-size: 12px; line-height: 1.48; color: #1e293b;
+        white-space: pre-line;
       }
       #__rpt_coach_bar .rc-expect {
-        margin-top: 6px; padding: 6px 10px; border-radius: 7px;
-        background: rgba(15,23,42,0.34); border-left: 3px solid #38bdf8;
-        font-size: 12.5px; color: #e0f2fe;
+        margin-top: 5px; padding: 4px 8px; border-radius: 6px;
+        background: rgba(240, 253, 244, 0.82); border-left: 3px solid #16a34a;
+        font-size: 11.5px; color: #166534; line-height: 1.4; font-weight: 500;
       }
       #__rpt_coach_bar .rc-actions {
-        display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px;
       }
       #__rpt_coach_bar button {
-        border: 1px solid rgba(255,255,255,0.28); border-radius: 7px;
-        padding: 6px 12px; font-size: 12.5px; font-weight: 600;
-        cursor: pointer; color: #fff; background: rgba(15,23,42,0.42);
+        border: 1px solid rgba(148, 163, 184, 0.55); border-radius: 6px;
+        padding: 4px 8px; font-size: 11.5px; font-weight: 600;
+        cursor: pointer; color: #1e293b; background: rgba(255, 255, 255, 0.78);
         transition: all .15s;
       }
-      #__rpt_coach_bar button:hover { background: rgba(15,23,42,0.68); }
-      #__rpt_coach_bar button.rc-next { background: #16a34a; border-color: #4ade80; }
-      #__rpt_coach_bar button.rc-next:hover { background: #15803d; }
-      #__rpt_coach_bar button.rc-auto { background: #2563eb; border-color: #93c5fd; }
-      #__rpt_coach_bar button.rc-auto:hover { background: #1d4ed8; }
-      #__rpt_coach_bar button.rc-bug { background: #dc2626; border-color: #fca5a5; margin-left: auto; }
-      #__rpt_coach_bar button.rc-bug:hover { background: #b91c1c; }
+      #__rpt_coach_bar button:hover { background: #ffffff; border-color: #64748b; color: #0f172a; }
+      #__rpt_coach_bar button:disabled { opacity: 0.42; cursor: not-allowed; }
+      #__rpt_coach_bar button.rc-next { background: rgba(22, 163, 74, 0.92); border-color: #16a34a; color: #fff; }
+      #__rpt_coach_bar button.rc-next:hover { background: #15803d; color: #fff; }
+      #__rpt_coach_bar button.rc-auto { background: rgba(37, 99, 235, 0.92); border-color: #2563eb; color: #fff; }
+      #__rpt_coach_bar button.rc-auto:hover { background: #1d4ed8; color: #fff; }
+      #__rpt_coach_bar button.rc-bug { background: rgba(254, 242, 242, 0.85); border-color: #fca5a5; color: #dc2626; margin-left: auto; }
+      #__rpt_coach_bar button.rc-bug:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
       #__rpt_coach_bar .rc-bug-box {
         display: none; margin-top: 10px; padding: 10px; border-radius: 8px;
-        background: rgba(15,23,42,0.72); border: 1px solid rgba(252,165,165,0.5);
+        background: #fef2f2; border: 1px solid #fca5a5;
       }
       #__rpt_coach_bar .rc-bug-box.open { display: block; }
       #__rpt_coach_bar input, #__rpt_coach_bar textarea {
-        width: 100%; border-radius: 6px; border: 1px solid rgba(255,255,255,0.25);
-        background: rgba(255,255,255,0.95); color: #0f172a; padding: 6px 8px;
+        width: 100%; border-radius: 6px; border: 1px solid #cbd5e1;
+        background: #ffffff; color: #0f172a; padding: 6px 8px;
         font-size: 12.5px; margin-bottom: 6px; user-select: text;
       }
       #__rpt_coach_bar.collapsed .rc-body { display: none; }
       #__rpt_coach_hl {
         position: fixed; z-index: 2147483645; pointer-events: none;
         border: 3px solid #ef4444; border-radius: 8px;
-        animation: __rptPulse 1.4s infinite;
+        background: rgba(239, 68, 68, 0.05);
+        animation: __rptPulse 1.5s infinite;
         transition: all .2s ease;
       }
       #__rpt_coach_hl_tag {
         position: fixed; z-index: 2147483646; pointer-events: none;
         background: #dc2626; color: #fff; font-size: 12px; font-weight: 700;
-        padding: 3px 9px; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        padding: 3px 9px; border-radius: 6px; box-shadow: 0 4px 12px rgba(220,38,38,0.35);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       }
     `;
@@ -145,6 +182,9 @@ COACH_INIT_JS = r"""
     handle.addEventListener('mousedown', (e) => {
       if (e.target.tagName === 'BUTTON') return;
       dragging = true;
+      window.__rptCoachUserDragged = true;
+      bar.classList.remove('arrow-top', 'arrow-bottom', 'arrow-left', 'arrow-right');
+      bar.style.transition = 'none';
       const r = bar.getBoundingClientRect();
       bar.style.transform = 'none';
       bar.style.left = r.left + 'px';
@@ -156,7 +196,12 @@ COACH_INIT_JS = r"""
       bar.style.left = Math.max(0, Math.min(window.innerWidth - 120, bx + e.clientX - sx)) + 'px';
       bar.style.top = Math.max(0, Math.min(window.innerHeight - 50, by + e.clientY - sy)) + 'px';
     });
-    window.addEventListener('mouseup', () => { dragging = false; });
+    window.addEventListener('mouseup', () => {
+      if (dragging) {
+        dragging = false;
+        bar.style.transition = '';
+      }
+    });
   }
 
   window.__rptRenderCoach = function(state) {
@@ -166,13 +211,14 @@ COACH_INIT_JS = r"""
       bar = document.createElement('div');
       bar.id = '__rpt_coach_bar';
       bar.innerHTML = `
+        <div class="rc-arrow" id="__rpt_c_arrow"></div>
         <div class="rc-head" id="__rpt_coach_drag">
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <span class="rc-badge" id="__rpt_c_step">RPT 人工测试向导</span>
-            <span style="font-size:12px;color:#bae6fd;" id="__rpt_c_status"></span>
+            <span style="font-size:12px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="__rpt_c_status"></span>
           </div>
-          <div style="display:flex;gap:6px;">
-            <button id="__rpt_c_hlbtn" style="padding:2px 8px;font-size:11.5px;">重新定位目标</button>
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            <button id="__rpt_c_hlbtn" style="padding:2px 8px;font-size:11.5px;">重新定位</button>
             <button id="__rpt_c_toggle" style="padding:2px 8px;font-size:11.5px;">折叠</button>
           </div>
         </div>
@@ -182,12 +228,12 @@ COACH_INIT_JS = r"""
           <div class="rc-expect" id="__rpt_c_expect"></div>
           <div class="rc-actions">
             <button id="__rpt_c_prev">← 上一步</button>
-            <button id="__rpt_c_auto" class="rc-auto">⚡ 替我执行这一步</button>
-            <button id="__rpt_c_next" class="rc-next">✅ 下一步 (通过) →</button>
-            <button id="__rpt_c_bug" class="rc-bug">🐞 标记异常并建单</button>
+            <button id="__rpt_c_auto" class="rc-auto">⚡ 替我执行</button>
+            <button id="__rpt_c_next" class="rc-next">✅ 下一步 →</button>
+            <button id="__rpt_c_bug" class="rc-bug">🐞 标记异常</button>
           </div>
           <div class="rc-bug-box" id="__rpt_c_bugbox">
-            <div style="font-size:12px;color:#fecaca;margin-bottom:6px;font-weight:700;">记录当前步骤异常（将自动截实拍图 + F12 报错并写入 RPT 工单池）</div>
+            <div style="font-size:12px;color:#b91c1c;margin-bottom:6px;font-weight:700;">记录当前步骤异常（自动截实拍图 + F12 报错写入 RPT 工单池）</div>
             <input id="__rpt_c_bugtitle" placeholder="缺陷标题（留空则自动用当前步骤名）" />
             <textarea id="__rpt_c_bugactual" rows="2" placeholder="实际看到的异常现象（如：点击无反应 / 报错 500 / 按钮被遮挡）..."></textarea>
             <div style="display:flex;gap:8px;justify-content:flex-end;">
@@ -203,10 +249,10 @@ COACH_INIT_JS = r"""
         bar.classList.toggle('collapsed');
         document.getElementById('__rpt_c_toggle').textContent = bar.classList.contains('collapsed') ? '展开向导' : '折叠';
       };
-      document.getElementById('__rpt_c_prev').onclick = () => window.__rptCoachAction('prev', {});
-      document.getElementById('__rpt_c_next').onclick = () => window.__rptCoachAction('next', {});
-      document.getElementById('__rpt_c_auto').onclick = () => window.__rptCoachAction('auto', {});
-      document.getElementById('__rpt_c_hlbtn').onclick = () => window.__rptCoachAction('relocate', {});
+      document.getElementById('__rpt_c_prev').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('prev', {}); };
+      document.getElementById('__rpt_c_next').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('next', {}); };
+      document.getElementById('__rpt_c_auto').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('auto', {}); };
+      document.getElementById('__rpt_c_hlbtn').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('relocate', {}); };
       document.getElementById('__rpt_c_bug').onclick = () => {
         document.getElementById('__rpt_c_bugbox').classList.toggle('open');
       };
@@ -243,9 +289,17 @@ COACH_INIT_JS = r"""
   window.__rptHighlightRect = function(rect, label) {
     let box = document.getElementById('__rpt_coach_hl');
     let tag = document.getElementById('__rpt_coach_hl_tag');
+    const bar = document.getElementById('__rpt_coach_bar');
+    const arrow = document.getElementById('__rpt_c_arrow');
     if (!rect) {
       if (box) box.remove();
       if (tag) tag.remove();
+      if (bar && !window.__rptCoachUserDragged) {
+        bar.classList.remove('anchored', 'arrow-top', 'arrow-bottom', 'arrow-left', 'arrow-right');
+        bar.style.top = '14px';
+        bar.style.left = '50%';
+        bar.style.transform = 'translateX(-50%)';
+      }
       return;
     }
     ensureStyle();
@@ -264,8 +318,71 @@ COACH_INIT_JS = r"""
     box.style.width = (rect.width + 8) + 'px';
     box.style.height = (rect.height + 8) + 'px';
     tag.textContent = label || '👉 操作这里';
-    tag.style.left = Math.max(4, rect.x) + 'px';
-    tag.style.top = Math.max(4, rect.y - 28) + 'px';
+
+    let placement = 'top';
+    if (bar && !window.__rptCoachUserDragged) {
+      bar.classList.add('anchored');
+      bar.classList.remove('arrow-top', 'arrow-bottom', 'arrow-left', 'arrow-right');
+      bar.style.transform = 'none';
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const barRect = bar.getBoundingClientRect();
+      const bw = barRect.width || Math.min(370, vw * 0.88);
+      const bh = barRect.height || 150;
+      const targetCx = rect.x + rect.width / 2;
+      const targetCy = rect.y + rect.height / 2;
+      const spaceRight = vw - (rect.x + rect.width) - 16;
+      const spaceLeft = rect.x - 16;
+      const spaceAbove = rect.y - 16;
+      const spaceBelow = vh - (rect.y + rect.height) - 16;
+
+      let left = 12, top = 12;
+      if (spaceRight >= bw + 14) {
+        placement = 'right';
+        left = rect.x + rect.width + 18;
+        top = Math.max(12, Math.min(vh - bh - 12, targetCy - bh / 2));
+        bar.classList.add('arrow-left');
+      } else if (spaceLeft >= bw + 14) {
+        placement = 'left';
+        left = rect.x - bw - 18;
+        top = Math.max(12, Math.min(vh - bh - 12, targetCy - bh / 2));
+        bar.classList.add('arrow-right');
+      } else if (spaceAbove >= bh + 14) {
+        placement = 'above';
+        left = Math.max(12, Math.min(vw - bw - 12, targetCx - bw / 2));
+        top = rect.y - bh - 16;
+        bar.classList.add('arrow-bottom');
+      } else if (spaceBelow >= bh + 14) {
+        placement = 'below';
+        left = Math.max(12, Math.min(vw - bw - 12, targetCx - bw / 2));
+        top = rect.y + rect.height + 16;
+        bar.classList.add('arrow-top');
+      } else {
+        placement = 'corner';
+        left = Math.max(12, vw - bw - 16);
+        top = 12;
+      }
+      bar.style.left = Math.round(left) + 'px';
+      bar.style.top = Math.round(top) + 'px';
+      if (arrow) {
+        arrow.style.left = '';
+        arrow.style.top = '';
+        if (placement === 'right' || placement === 'left') {
+          const arrowTop = Math.max(18, Math.min(bh - 28, targetCy - top - 5));
+          arrow.style.top = Math.round(arrowTop) + 'px';
+        } else if (placement === 'above' || placement === 'below') {
+          const arrowLeft = Math.max(20, Math.min(bw - 30, targetCx - left - 5));
+          arrow.style.left = Math.round(arrowLeft) + 'px';
+        }
+      }
+    }
+
+    tag.style.left = Math.max(4, Math.min(window.innerWidth - 180, rect.x)) + 'px';
+    if (placement === 'above') {
+      tag.style.top = Math.min(window.innerHeight - 30, rect.y + rect.height + 8) + 'px';
+    } else {
+      tag.style.top = Math.max(4, rect.y - 30) + 'px';
+    }
   };
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -300,7 +417,19 @@ def _build_guide_text(step: dict) -> tuple[str, str]:
     target_desc = sel or loc.get("text") or loc.get("label") or loc.get("placeholder") or loc.get("css") or title
 
     if custom:
-        return custom, "👉 按指引操作"
+        tag = str(step.get("tag") or "").strip()
+        if not tag:
+            if action == "fill":
+                tag = f"✏️ 填写这里：{val}" if val else "✏️ 填写这里"
+            elif action == "click":
+                tag = "👉 点击这里"
+            elif action == "goto":
+                tag = "🌐 点击「替我执行」跳转"
+            elif action in ("highlight", "inspect", "check"):
+                tag = "👀 检查这里"
+            else:
+                tag = "👉 按指引操作"
+        return custom, tag
 
     if action == "goto":
         return f"请打开目标页面：{url}（可点击「替我执行这一步」自动跳转），确认页面正常加载且无白屏或报错。", "🌐 目标页面"
@@ -319,14 +448,32 @@ def _build_guide_text(step: dict) -> tuple[str, str]:
     return f"请按步骤「{title}」完成人工操作，确认无误后点击「下一步」。", "👉 操作这里"
 
 
+_TEMP_ATTR_RE = re.compile(
+    r"\[\s*data-(?:rpt|tmp|temp|agent|solo|qa-tmp)[a-zA-Z0-9_-]*(?:\s*[\^*$|~]?=\s*(?:\"[^\"]*\"|'[^']*'|[^\]]*))?\s*\]"
+)
+
+
+def _locate_css_safe(page, css: str):
+    raw = str(css or "").strip()
+    if not raw or not _TEMP_ATTR_RE.search(raw):
+        return page.locator(raw).first
+    try:
+        if page.locator(raw).count() > 0:
+            return page.locator(raw).first
+    except Exception:
+        pass
+    cleaned = _TEMP_ATTR_RE.sub("", raw).strip()
+    return page.locator(cleaned or raw).first
+
+
 def _resolve_locator(page, step: dict):
     sel = step.get("selector")
     loc = step.get("locator") or {}
     if isinstance(sel, str) and sel.strip():
-        return page.locator(sel.strip()).first
+        return _locate_css_safe(page, sel.strip())
     if isinstance(loc, dict) and loc:
         if loc.get("css"):
-            return page.locator(loc["css"]).first
+            return _locate_css_safe(page, loc["css"])
         if loc.get("text"):
             return page.get_by_text(loc["text"], exact=bool(loc.get("exact", False))).first
         if loc.get("role"):
@@ -640,12 +787,9 @@ def run_guide(case_path: Path, headless_test: bool = False):
                         state["index"] += 1
                         nxt = steps[state["index"]]
                         if str(nxt.get("action") or "").lower() == "goto" and nxt.get("url"):
-                            try:
-                                page.goto(nxt["url"], wait_until="domcontentloaded", timeout=20000)
-                                page.wait_for_timeout(600)
-                            except Exception:
-                                pass
-                        state["notice"] = f"第 {state['index']} 步已通过，请继续"
+                            state["notice"] = f"第 {state['index']} 步已通过 · 请点「⚡ 替我执行这一步」前往下一页，或手动切换"
+                        else:
+                            state["notice"] = f"第 {state['index']} 步已通过，请按红框指引操作"
                         sync_ui(relocate=True)
                     elif act == "bug":
                         cur = steps[state["index"]]
