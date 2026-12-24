@@ -2,7 +2,7 @@
 
 # RPT · Replay Proof Test
 
-**Vision-Verified AI QA Closed-Loop Engine & Enterprise TestOps Console**
+**The Independent QA Sidecar for Coding Agents: Visual E2E + Autonomous Bug-Fix Loop + Anti-Slacking Verification Gate**
 
 **[English](./README.en.md) | [简体中文](./README.md)**
 
@@ -18,6 +18,19 @@
 ![RPT Enterprise Console Demo](./assets/demo-console.gif)
 
 </div>
+
+---
+
+## Why RPT: Positioning & The Test-Fix-Verify Loop
+
+Leave code generation to Claude Code / Codex and browser automation to Playwright. **RPT acts as an independent Verification Control Plane (QA Sidecar)** that closes the **Visual E2E → Autonomous Bug Fixing → Blind Verification Gate** loop:
+
+| Category | Examples | Visual E2E & Proof | Auto-Fix Dispatch | Anti-Slacking Blind Gate | 0-Token Deterministic Replay | Local / Intranet Ready |
+|---|---|:-:|:-:|:-:|:-:|:-:|
+| **Traditional E2E** | Playwright / Cypress | Manual scripts | — | — | ✅ | ✅ |
+| **AI Browser / QA SaaS** | Browser-Use / Midscene / Mabl | ✅ | — | — | Re-burns tokens | Often cloud-only |
+| **Coding Agents** | Claude Code / Codex / Cursor | Weak (self-grades) | ✅ | Self-verified | — | ✅ |
+| **RPT (This Repo)** | **Replay Proof Test** | **✅ 1080P + F12** | **✅ Atomic Queue** | **✅ 5 Server-Side Gates** | **✅ 4.7 KB JSON, 0 Tokens** | **✅ 100% Local** |
 
 ---
 
