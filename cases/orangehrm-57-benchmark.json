@@ -1,0 +1,173 @@
+{
+  "name": "Solo 即兴探索：orangehrm-57-benchmark",
+  "base_url": "http://127.0.0.1:8088/web/index.php/auth/login",
+  "auth": {
+    "username": "Admin",
+    "password": "Admin@1234"
+  },
+  "bugs_discovered": [],
+  "steps": [
+    {
+      "action": "goto",
+      "title": "打开本地 OrangeHRM 5.7 登录页",
+      "url": "http://127.0.0.1:8088/web/index.php/auth/login",
+      "expect": "进入本地自托管 OrangeHRM 5.7 登录入口，核查页面与静态资源加载"
+    },
+    {
+      "action": "fill",
+      "title": "输入管理员账号 Admin",
+      "locator": {
+        "css": "input[name='username']"
+      },
+      "value": "Admin",
+      "expect": "填写管理员测试账号"
+    },
+    {
+      "action": "fill",
+      "title": "输入管理员密码",
+      "locator": {
+        "css": "input[name='password']"
+      },
+      "value": "Admin@1234",
+      "expect": "填写管理员登录密码"
+    },
+    {
+      "action": "click",
+      "title": "点击 Login 登录系统",
+      "locator": {
+        "css": "button[type='submit']"
+      },
+      "expect": "提交登录表单并等待跳转至仪表盘"
+    },
+    {
+      "action": "wait_ms",
+      "title": "等待仪表盘数据加载完成",
+      "ms": 2200,
+      "expect": "确认仪表盘卡片与接口请求全部返回 200"
+    },
+    {
+      "action": "click",
+      "title": "进入 PIM 员工信息管理模块",
+      "locator": {
+        "text": "PIM"
+      },
+      "expect": "点击左侧导航菜单 PIM"
+    },
+    {
+      "action": "wait_ms",
+      "title": "等待员工列表加载",
+      "ms": 1500,
+      "expect": "等待 PIM 员工表格渲染完成"
+    },
+    {
+      "action": "click",
+      "title": "点击新增员工按钮",
+      "locator": {
+        "role": "button",
+        "name": "Add"
+      },
+      "expect": "打开新增员工表单页"
+    },
+    {
+      "action": "wait_ms",
+      "title": "等待新增员工表单就绪",
+      "ms": 1200,
+      "expect": "确认表单输入项完整渲染"
+    },
+    {
+      "action": "fill",
+      "title": "填写测试员工名 TEST-RPT",
+      "locator": {
+        "css": "input[name='firstName']"
+      },
+      "value": "TEST-RPT",
+      "expect": "使用 TEST-RPT 前缀标记临时测试数据便于测完清理"
+    },
+    {
+      "action": "fill",
+      "title": "填写测试员工姓 Benchmark",
+      "locator": {
+        "css": "input[name='lastName']"
+      },
+      "value": "Benchmark",
+      "expect": "填写测试员工姓氏"
+    },
+    {
+      "action": "click",
+      "title": "保存新建测试员工",
+      "locator": {
+        "css": "button[type='submit']"
+      },
+      "expect": "提交创建请求并等待跳转至员工档案页"
+    },
+    {
+      "action": "wait_ms",
+      "title": "核查员工档案页落库结果",
+      "ms": 2800,
+      "expect": "验证新建员工 TEST-RPT Benchmark 档案正常渲染"
+    },
+    {
+      "action": "wait_ms",
+      "title": "核查 Admin 用户列表渲染",
+      "ms": 1500,
+      "expect": "检查列表数据与 F12 状态"
+    },
+    {
+      "action": "click",
+      "title": "巡检 Leave 考勤请假列表",
+      "locator": {
+        "text": "Leave"
+      },
+      "expect": "切换到 Leave 模块核验日期筛选与请假记录表"
+    },
+    {
+      "action": "wait_ms",
+      "title": "核查 Leave 考勤页面",
+      "ms": 1500,
+      "expect": "确认考勤列表渲染正常且无接口报错"
+    },
+    {
+      "action": "click",
+      "title": "返回 PIM 清理临时测试员工",
+      "locator": {
+        "text": "PIM"
+      },
+      "expect": "按删除分级红线，测完立即清理自己新建的 TEST-RPT 脏数据"
+    },
+    {
+      "action": "wait_ms",
+      "title": "等待员工列表刷新",
+      "ms": 1500,
+      "expect": "查找 TEST-RPT Benchmark 所在行"
+    },
+    {
+      "action": "click",
+      "title": "点击删除临时测试员工 TEST-RPT",
+      "locator": {
+        "css": ".oxd-table-card:has-text('TEST-RPT') button:has(i.bi-trash)"
+      },
+      "expect": "清理本次测试新建的临时脏数据"
+    },
+    {
+      "action": "wait_ms",
+      "title": "等待删除确认弹窗",
+      "ms": 600,
+      "expect": "确认删除弹窗出现"
+    },
+    {
+      "action": "click",
+      "title": "确认删除临时测试员工",
+      "locator": {
+        "role": "button",
+        "name": "Yes, Delete"
+      },
+      "expect": "确认清理 TEST-RPT 脏数据，保持环境干净"
+    },
+    {
+      "action": "wait_ms",
+      "title": "验证临时脏数据已清空",
+      "ms": 1200,
+      "expect": "确认列表已无 TEST-RPT 残留"
+    }
+  ]
+}
