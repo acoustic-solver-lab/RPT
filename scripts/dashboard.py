@@ -74,12 +74,13 @@ TERM_BUGS_STORE = TERM_RUNTIME_DIR / "bugs_store.json"
 TERM_SESSIONS_JSON = TERM_RUNTIME_DIR / "sessions.json"
 BUGS_STORE = SKILL_ROOT / "memory" / "bugs_store.json"
 CASE_FAVS_STORE = SKILL_ROOT / "memory" / "case_favorites.json"
+RUN_FAVS_STORE = SKILL_ROOT / "memory" / "run_favorites.json"
 
 
-def load_case_favorites() -> set:
-    if CASE_FAVS_STORE.exists():
+def _load_fav_set(store_path: Path) -> set:
+    if store_path.exists():
         try:
-            data = json.loads(CASE_FAVS_STORE.read_text(encoding="utf-8-sig"))
+            data = json.loads(store_path.read_text(encoding="utf-8-sig"))
             if isinstance(data, list):
                 return set(str(x) for x in data if x)
         except Exception:
@@ -87,21 +88,37 @@ def load_case_favorites() -> set:
     return set()
 
 
-def toggle_case_favorite(filename: str):
-    fname = str(filename or "").strip()
-    if not fname:
+def _toggle_fav_set(store_path: Path, item_key: str):
+    key = str(item_key or "").strip()
+    if not key:
         return False, False, []
-    favs = load_case_favorites()
-    if fname in favs:
-        favs.remove(fname)
+    favs = _load_fav_set(store_path)
+    if key in favs:
+        favs.remove(key)
         is_fav = False
     else:
-        favs.add(fname)
+        favs.add(key)
         is_fav = True
     fav_list = sorted(favs)
-    CASE_FAVS_STORE.parent.mkdir(parents=True, exist_ok=True)
-    CASE_FAVS_STORE.write_text(json.dumps(fav_list, ensure_ascii=False, indent=2), encoding="utf-8")
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    store_path.write_text(json.dumps(fav_list, ensure_ascii=False, indent=2), encoding="utf-8")
     return True, is_fav, fav_list
+
+
+def load_case_favorites() -> set:
+    return _load_fav_set(CASE_FAVS_STORE)
+
+
+def toggle_case_favorite(filename: str):
+    return _toggle_fav_set(CASE_FAVS_STORE, filename)
+
+
+def load_run_favorites() -> set:
+    return _load_fav_set(RUN_FAVS_STORE)
+
+
+def toggle_run_favorite(run_id: str):
+    return _toggle_fav_set(RUN_FAVS_STORE, run_id)
 BUGS_LOCK = threading.Lock()
 MAX_FIX_ROUNDS = 3
 
@@ -162,8 +179,9 @@ def list_cases():
 def list_runs():
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     all_bugs = load_bugs()
+    run_favs = load_run_favorites()
     items = []
-    for d in sorted([x for x in RUNS_DIR.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:30]:
+    for d in sorted([x for x in RUNS_DIR.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:200]:
         trace = d / "trace.zip"
         unity_trace = d / "emergent_trace.jsonl"
         report_p = d / "report.json"
@@ -192,6 +210,7 @@ def list_runs():
                 pass
         vid_name = f"video/{videos[0].name}" if videos else None
         vid_ext = videos[0].suffix.lstrip(".") if videos else "mp4"
+        vid_mb = round(videos[0].stat().st_size / (1024 * 1024), 2) if videos else 0
         run_bugs_cnt = sum(
             1 for b in all_bugs
             if b.get("run_id") == d.name or (d.name and d.name in str(b.get("screenshot", "")))
@@ -206,6 +225,8 @@ def list_runs():
             "has_unity_trace": unity_trace.exists() and unity_trace.stat().st_size > 0,
             "video": vid_name,
             "video_ext": vid_ext,
+            "video_size_mb": vid_mb,
+            "favorite": d.name in run_favs,
             "shots": shots,
             "steps_done": steps_done,
             "bugs_hit": bugs_hit,
@@ -215,7 +236,7 @@ def list_runs():
     if TERM_SESSIONS_JSON.exists():
         try:
             term_sessions = json.loads(TERM_SESSIONS_JSON.read_text(encoding="utf-8-sig"))
-            for s in term_sessions[:20]:
+            for s in term_sessions[:50]:
                 sid = s.get("session_id", "")
                 rec_p = s.get("recording_path", "")
                 log_p = s.get("log_path", "")
@@ -223,6 +244,7 @@ def list_runs():
                 rec_rel = _term_path_to_rel(rec_p)
                 log_rel = _term_path_to_rel(log_p)
                 shots_rel = [_term_path_to_rel(x) for x in shots_raw if _term_path_to_rel(x)]
+                vid_mb = round(Path(rec_p).stat().st_size / (1024 * 1024), 2) if rec_p and Path(rec_p).exists() else 0
                 run_bugs_cnt = sum(
                     1 for b in all_bugs
                     if sid and (b.get("run_id") == sid or sid in str(b.get("screenshot", "")) or sid in str(b.get("log_path", "")))
@@ -237,6 +259,8 @@ def list_runs():
                     "has_unity_trace": False,
                     "video": rec_rel,
                     "video_ext": Path(rec_p).suffix.lstrip(".") if rec_p else "webp",
+                    "video_size_mb": vid_mb,
+                    "favorite": sid in run_favs,
                     "term_log": log_rel,
                     "shots": shots_rel,
                     "steps_done": s.get("commands_count", 0),
@@ -246,6 +270,7 @@ def list_runs():
                 })
         except Exception:
             pass
+    items.sort(key=lambda x: 0 if x.get("favorite") else 1)
     return items
 
 
@@ -1175,11 +1200,19 @@ def start_guide(case_file: str):
         case_data = {}
     if (case_data.get("mode") == "terminal" or case_data.get("target_type") == "terminal") and TERM_COACH_PY.exists():
         cmd = [sys.executable, str(TERM_COACH_PY), "--case", str(p)]
+        if os.name == "nt":
+            flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+            return True, f"已以独立进程启动终端人工向导 {p.name}（看板重启不会影响向导窗口）"
         ok, msg, _ = _spawn_job(f"终端人工向导 {p.name}", cmd, kind="browser")
         return ok, msg
     if not GUIDE_PY.exists():
         return False, "当前环境未安装 guide.py"
     cmd = [sys.executable, str(GUIDE_PY), "--case", str(p)]
+    if os.name == "nt":
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+        return True, f"已以独立进程启动人工测试向导 {p.name}（看板重启不会影响向导窗口）"
     ok, msg, _ = _spawn_job(f"人工测试向导 {p.name}", cmd, kind="browser")
     return ok, msg
 
@@ -2143,9 +2176,27 @@ HTML_PAGE = r"""<!doctype html>
 
           <!-- TEST RUNS & RECORDINGS -->
           <div class="card" id="cardRuns">
-            <div class="card-head">
+            <div class="card-head" style="flex-wrap:wrap;gap:8px;">
               <h2 class="card-title">录屏与测试批次</h2>
-              <button onclick="refreshAll()" style="padding:4px 9px;font-size:12px;">刷新</button>
+              <div class="btns" style="flex-wrap:wrap;">
+                <input id="runSearch" class="inp" oninput="RUN_PAGE=1;renderRuns()" style="width:220px;padding:4px 9px;font-size:12px;" placeholder="搜批次名 / 站点 / 关键词 (如 YOLO)..." />
+                <button id="runFavOnlyBtn" onclick="toggleRunFavOnly()" style="padding:4px 9px;font-size:12px;" title="只看已收藏的录屏批次">★ 收藏 (0)</button>
+                <button onclick="refreshAll()" style="padding:4px 9px;font-size:12px;">刷新</button>
+              </div>
+            </div>
+            <div class="filter-bar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:7px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+              <select id="runTargetFilter" onchange="RUN_TARGET=this.value;RUN_PAGE=1;renderRuns()" style="padding:4px 8px;font-size:12px;">
+                <option value="ALL">全部端侧</option>
+                <option value="web">Web 浏览器</option>
+                <option value="terminal">终端托管 (Terminal)</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:2px 4px;">
+                <input type="checkbox" id="runHasVidOnly" onchange="RUN_HAS_VID=this.checked;RUN_PAGE=1;renderRuns()" /> 仅看有视频
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:2px 4px;">
+                <input type="checkbox" id="runHasBugsOnly" onchange="RUN_HAS_BUGS=this.checked;RUN_PAGE=1;renderRuns()" /> 仅看有缺陷
+              </label>
+              <button id="runResetBtn" onclick="resetRunFilters()" style="padding:3px 9px;font-size:12px;margin-left:auto;display:none;">重置筛选</button>
             </div>
             <div id="runsList">加载中...</div>
           </div>
@@ -2250,7 +2301,11 @@ let BUG_HAS_VID = false;
 let BUG_PAGE = 1;
 let BUG_PAGE_SIZE = 8;
 let RUN_PAGE = 1;
-let RUN_PAGE_SIZE = 5;
+let RUN_PAGE_SIZE = 8;
+let RUN_FAV_ONLY = false;
+let RUN_HAS_VID = false;
+let RUN_HAS_BUGS = false;
+let RUN_TARGET = 'ALL';
 let CASE_PAGE = 1;
 let CASE_PAGE_SIZE = 8;
 let CASE_FAV_ONLY = false;
@@ -2267,6 +2322,7 @@ function escHtml(s) {
 function setBugPage(p) { BUG_PAGE = Math.max(1, p); renderBugs(); }
 function setBugPageSize(sz) { BUG_PAGE_SIZE = Number(sz) || 8; BUG_PAGE = 1; renderBugs(); }
 function setRunPage(p) { RUN_PAGE = Math.max(1, p); renderRuns(); }
+function setRunPageSize(sz) { RUN_PAGE_SIZE = Number(sz) || 8; RUN_PAGE = 1; renderRuns(); }
 function setCasePage(p) { CASE_PAGE = Math.max(1, p); renderCases(); }
 
 function copyTextById(id) {
@@ -3042,20 +3098,90 @@ function renderCases() {
   if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
 }
 
+function toggleRunFavOnly() {
+  RUN_FAV_ONLY = !RUN_FAV_ONLY;
+  RUN_PAGE = 1;
+  renderRuns();
+}
+
+function resetRunFilters() {
+  RUN_FAV_ONLY = false;
+  RUN_HAS_VID = false;
+  RUN_HAS_BUGS = false;
+  RUN_TARGET = 'ALL';
+  RUN_PAGE = 1;
+  const inp = document.getElementById('runSearch'); if (inp) inp.value = '';
+  const tf = document.getElementById('runTargetFilter'); if (tf) tf.value = 'ALL';
+  const vf = document.getElementById('runHasVidOnly'); if (vf) vf.checked = false;
+  const bf = document.getElementById('runHasBugsOnly'); if (bf) bf.checked = false;
+  renderRuns();
+}
+
+async function toggleRunFavorite(runId) {
+  try {
+    const res = await api('/api/runs/favorite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: runId }),
+    });
+    if (res && res.ok) {
+      const favSet = new Set(res.favorites || []);
+      ALL_RUNS_CACHE.forEach(r => { r.favorite = favSet.has(r.id); });
+      ALL_RUNS_CACHE.sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+      renderRuns();
+    }
+  } catch (e) {
+    alert('收藏失败: ' + e);
+  }
+}
+
 function renderRuns() {
   const rEl = document.getElementById('runsList');
   if (!rEl) return;
-  const total = ALL_RUNS_CACHE.length;
+  const favCnt = (ALL_RUNS_CACHE || []).filter(r => r.favorite).length;
+  const favBtn = document.getElementById('runFavOnlyBtn');
+  if (favBtn) {
+    favBtn.textContent = `★ 收藏 (${favCnt})`;
+    favBtn.style.borderColor = RUN_FAV_ONLY ? '#f59e0b' : '';
+    favBtn.style.background = RUN_FAV_ONLY ? '#fffbeb' : '';
+    favBtn.style.color = RUN_FAV_ONLY ? '#b45309' : '';
+    favBtn.style.fontWeight = RUN_FAV_ONLY ? '700' : '';
+  }
+  const kw = (document.getElementById('runSearch')?.value || '').trim().toLowerCase();
+  const hasAnyFilter = RUN_FAV_ONLY || RUN_HAS_VID || RUN_HAS_BUGS || RUN_TARGET !== 'ALL' || !!kw;
+  const resetBtn = document.getElementById('runResetBtn');
+  if (resetBtn) resetBtn.style.display = hasAnyFilter ? 'inline-block' : 'none';
+
+  const list = (ALL_RUNS_CACHE || []).filter(r => {
+    if (RUN_FAV_ONLY && !r.favorite) return false;
+    if (RUN_HAS_VID && !r.video) return false;
+    const runBugs = getBugsForRun(r.id);
+    if (RUN_HAS_BUGS && runBugs.length === 0) return false;
+    const t = r.target_type === 'terminal' ? 'terminal' : 'web';
+    if (RUN_TARGET !== 'ALL' && t !== RUN_TARGET) return false;
+    if (kw) {
+      const bugText = runBugs.map(b => `${b.title || ''} ${b.url || ''} ${b.id || ''}`).join(' ');
+      const hay = `${r.id || ''} ${r.case || ''} ${r.video || ''} ${bugText}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  const total = list.length;
+  const allTotal = (ALL_RUNS_CACHE || []).length;
   const totalPages = Math.max(1, Math.ceil(total / RUN_PAGE_SIZE));
   if (RUN_PAGE > totalPages) RUN_PAGE = totalPages;
-  const slice = ALL_RUNS_CACHE.slice((RUN_PAGE - 1) * RUN_PAGE_SIZE, RUN_PAGE * RUN_PAGE_SIZE);
+  const slice = list.slice((RUN_PAGE - 1) * RUN_PAGE_SIZE, RUN_PAGE * RUN_PAGE_SIZE);
   const rows = slice.length ? slice.map(r => {
     const rid = escHtml(r.id);
     const rcase = escHtml(r.case);
     const isTerm = r.target_type === 'terminal';
+    const isFav = !!r.favorite;
+    const safeRidJs = String(r.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const basePrefix = isTerm ? '/term-runtime/' : `/runs/${rid}/`;
     const vidUrl = r.video ? (isTerm ? `/term-runtime/${escHtml(r.video)}` : `/runs/${rid}/${escHtml(r.video)}`) : '';
     const isWebp = (r.video_ext || '').toLowerCase() === 'webp';
+    const vidSizeLabel = r.video ? `${String(r.video_ext || 'mp4').toUpperCase()}${r.video_size_mb ? (' · ' + r.video_size_mb + ' MB') : ''}` : '无视频';
     const runBugs = getBugsForRun(r.id);
     const runBugsHtml = runBugs.length ? `<div id="bugs_${rid}" class="run-bugs-box" style="display:none;">
       ${runBugs.map(b => {
@@ -3076,13 +3202,17 @@ function renderRuns() {
       }).join('')}
     </div>` : '';
     return `
-    <div class="row">
+    <div class="row" style="${isFav ? 'border-color:#fde68a;background:#fffdf5;' : ''}">
       <div class="row-top">
-        <div>
-          <div class="title">${rcase}</div>
-          <div class="mono" style="margin-top:2px;">${rid}</div>
+        <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
+          <button onclick="toggleRunFavorite('${safeRidJs}')" title="${isFav ? '取消收藏' : '收藏并置顶此录屏'}" style="border:none;background:transparent;padding:0 2px;font-size:17px;line-height:1.2;cursor:pointer;color:${isFav ? '#f59e0b' : '#cbd5e1'};flex-shrink:0;">${isFav ? '★' : '☆'}</button>
+          <div style="min-width:0;">
+            <div class="title">${rcase}</div>
+            <div class="mono" style="margin-top:2px;">${rid}</div>
+          </div>
         </div>
         <div class="btns">
+          <span class="badge ${r.video ? 'b-info' : ''}" style="${r.video ? '' : 'background:#f1f5f9;color:#64748b;'}">${escHtml(vidSizeLabel)}</span>
           <span class="badge ${isTerm?'b-ok':(r.target_type==='unity'?'b-unity':'b-info')}">${isTerm?'Terminal':(r.target_type==='unity'?'Unity':'Web')}</span>
           ${runBugs.length ? `<span class="badge b-bug" style="cursor:pointer;" onclick="togglePreview('${rid}','bugs')">关联工单 ${runBugs.length}</span>` : ''}
           ${r.fails ? `<span class="badge b-bug">异常 ${r.fails}</span>` : `<span class="badge b-ok">已完成</span>`}
@@ -3112,11 +3242,16 @@ function renderRuns() {
           <span>${escHtml(s.split('/').pop())}</span>
         </a>`).join('')}</div></div>` : ''}
     </div>`;
-  }).join('') : '<div class="meta">暂无历史记录</div>';
-  const pager = total > RUN_PAGE_SIZE ? `
+  }).join('') : `<div class="meta" style="padding:12px 0;">${hasAnyFilter ? '暂无匹配录屏批次（可点击「重置筛选」查看全部）' : '暂无历史记录'}</div>`;
+  const pager = total > 0 ? `
     <div class="pager">
-      <span>共 ${total} 条 · 第 ${RUN_PAGE} / ${totalPages} 页</span>
+      <span>${hasAnyFilter ? `命中 ${total} / 共 ${allTotal} 条` : `共 ${total} 条`} · 第 ${RUN_PAGE} / ${totalPages} 页</span>
       <div class="btns">
+        <select onchange="setRunPageSize(this.value)" style="padding:3px 6px;font-size:12px;">
+          <option value="8" ${RUN_PAGE_SIZE===8?'selected':''}>8 条/页</option>
+          <option value="15" ${RUN_PAGE_SIZE===15?'selected':''}>15 条/页</option>
+          <option value="30" ${RUN_PAGE_SIZE===30?'selected':''}>30 条/页</option>
+        </select>
         <button onclick="setRunPage(${RUN_PAGE - 1})" ${RUN_PAGE <= 1 ? 'disabled' : ''}>上一页</button>
         <button onclick="setRunPage(${RUN_PAGE + 1})" ${RUN_PAGE >= totalPages ? 'disabled' : ''}>下一页</button>
       </div>
@@ -3417,6 +3552,12 @@ const I18N_EXACT = {
   '最新优先': 'Newest First',
   '最早优先': 'Oldest First',
   '仅看有录屏': 'Has Video Only',
+  '仅看有视频': 'Has Video Only',
+  '仅看有缺陷': 'Has Bugs Only',
+  '全部端侧': 'All Targets',
+  '无视频': 'No Video',
+  '播放录屏': 'Play Video',
+  '下载 MP4': 'Download MP4',
   '重置筛选': 'Reset Filters',
   '派发修复': 'Dispatch Fix',
   '取消派发': 'Cancel',
@@ -3538,6 +3679,7 @@ function applyI18n() {
   const phMap = {
     '搜标题 / 现象 / URL / 批次 / 单号...': 'Search title / symptom / URL / run / ID...',
     '搜用例名 / 文件名...': 'Search case name / file...',
+    '搜批次名 / 站点 / 关键词 (如 YOLO)...': 'Search run / site / keyword (e.g. YOLO)...',
     '关联代码仓库路径（可选）': 'Target repository path (optional)',
   };
   document.querySelectorAll('input[placeholder]').forEach(el => {
@@ -4140,6 +4282,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": ok, "message": msg, "imported": imported})
         elif self.path == "/api/cases/favorite":
             ok, is_fav, favs = toggle_case_favorite(body.get("file", ""))
+            self._json({"ok": ok, "favorite": is_fav, "favorites": favs})
+        elif self.path == "/api/runs/favorite":
+            ok, is_fav, favs = toggle_run_favorite(body.get("id", ""))
             self._json({"ok": ok, "favorite": is_fav, "favorites": favs})
         elif self.path == "/api/emergent":
             ok, msg = start_emergent(
