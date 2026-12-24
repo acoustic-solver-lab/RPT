@@ -138,51 +138,23 @@ RPT 直接复用沉淀下来的结构化用例（`cases/*.json`），衍生出 *
 
 ---
 
-## 三种核心工作流与架构流程图
+## 企业级技术架构与跨角色业务闭环
 
-### 1. RPT 核心引擎与衍生能力架构（一次探索，多份复用）
+### 1. 企业级五层分层技术架构（Architectural Blueprint）
 
-```mermaid
-flowchart TD
-    START(["用户输入目标站点 / 验收文档<br/>或调用 rpt / rpt-unity 技能"]) --> ENGINE["实机执行引擎（1920×1080 桌面视口）<br/>Playwright + 冰蓝中文 HUD + F12/HTTP 监听"]
-    ENGINE --> LOG["结构化动作日志（cases/*.json · 仅数 KB）<br/>+ 流式 H.264 MP4 录屏"]
-    LOG --> OUT1["核心产出：企业级 KPI 看板<br/>闭环率 · 首次通过率 · 打回率"]
-    LOG --> OUT2["核心产出：一键交付验收包<br/>内嵌实拍图 Excel + 微信直发 MP4"]
-    LOG --> DER1["衍生功能：0-Token 确定性回归<br/>replay.py 零大模型消耗重放"]
-    LOG --> DER2["衍生功能：交互式人工测试向导<br/>guide.py 脉冲红框逐步带教"]
+<div align="center">
 
-    style START fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
-    style ENGINE fill:#0f172a,stroke:#38bdf8,color:#f8fafc
-    style LOG fill:#ecfeff,stroke:#0891b2,color:#164e63
-    style OUT1 fill:#f0fdf4,stroke:#16a34a,color:#14532d
-    style OUT2 fill:#f0fdf4,stroke:#16a34a,color:#14532d
-    style DER1 fill:#eef2ff,stroke:#4f46e5,color:#312e81
-    style DER2 fill:#eef2ff,stroke:#4f46e5,color:#312e81
-```
+![RPT 企业级五层分层技术架构](./assets/arch-enterprise.png)
 
-### 2. 研发 / QA 双边解耦与 5 道反摆烂硬门禁流程
+</div>
 
-```mermaid
-flowchart TD
-    QA_SCOUT["方式三 · QA 轮询值守（斥候 · 只测不改）<br/>1920×1080 实机探索 / 按文档测试"] -->|带红框实拍图写入| POOL[("RPT 工单池<br/>http://127.0.0.1:39899<br/>状态: OPEN / STILL_BROKEN")]
-    POOL -->|GET /api/bugs/next 原子领单| DEV["方式二 · 研发 Harness（猎人 · 只修不自验）<br/>定位根因 → 修改代码 → 构建部署"]
-    DEV -->|POST /api/bugs/notify-fixed<br/>严禁自调 verify| VERIFY_Q[("待验队列<br/>状态: VERIFYING")]
-    VERIFY_Q -->|每 2 分钟轮询接单| QA_JUDGE["方式三 · QA 独立裁判（盲测验货）<br/>进入目标业务页实机复测并拍新图"]
-    QA_JUDGE -->|POST /api/bugs/verify-result| GATE{"5 道服务端反摆烂硬门禁<br/>① 新实拍图 ≥15KB ② 禁复用原图/旧图<br/>③ 禁停 /login ④ 禁停根首页 ⑤ 证据 ≥10字"}
-    GATE -->|门禁拦截 HTTP 400| QA_JUDGE
-    GATE -->|实测通过| FIXED(["✅ FIXED 核销结单<br/>卡片并排展示修复前后实拍图"])
-    GATE -->|实测未过 / 假修| BOUNCE["❌ 打回 STILL_BROKEN<br/>附打回原因重入队列（上限 3 轮）"]
-    BOUNCE --> POOL
+### 2. 跨角色研发 / QA 闭环业务泳道图（BPMN）
 
-    style QA_SCOUT fill:#fffbeb,stroke:#d97706,color:#78350f
-    style QA_JUDGE fill:#fffbeb,stroke:#d97706,color:#78350f
-    style DEV fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
-    style POOL fill:#f8fafc,stroke:#64748b,color:#0f172a
-    style VERIFY_Q fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e
-    style GATE fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
-    style FIXED fill:#f0fdf4,stroke:#16a34a,color:#14532d
-    style BOUNCE fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
-```
+<div align="center">
+
+![RPT 企业级跨角色研发 QA 闭环业务泳道图](./assets/workflow-swimlane.png)
+
+</div>
 
 1. **方式一 · 单兵全自动闭环**：适合单人自测自修，给 Harness 发一句话自动跑完探查、建单、修码与盲测验货。
 2. **方式二 · 研发领单流水线（只修不自验）**：在控制台点击顶部 **「复制 Harness 领单指令」**，编码 Agent 自动循环领单 → 修码部署 → 仅调 `notify-fixed` 交接为 `VERIFYING`（严禁自批通过）。
