@@ -173,6 +173,8 @@ def list_cases():
             except Exception as e:
                 items.append({"file": p.name, "name": p.stem, "target_type": "terminal", "steps": 0, "favorite": p.name in favs, "error": str(e)})
     items.sort(key=lambda x: 0 if x.get("favorite") else 1)
+    _RUNS_CACHE["ts"] = time.time()
+    _RUNS_CACHE["data"] = items
     return items
 
 
@@ -232,27 +234,39 @@ def _infer_run_context(run_id: str, case_name: str, report: dict | None, matched
     return project, login_url
 
 
-def list_runs():
+_RUNS_CACHE = {"ts": 0.0, "data": None}
+_CASES_URL_CACHE = {"ts": 0.0, "data": {}}
+
+
+def list_runs(force: bool = False):
+    now_ts = time.time()
+    if not force and _RUNS_CACHE["data"] is not None and (now_ts - _RUNS_CACHE["ts"]) < 6.0:
+        return _RUNS_CACHE["data"]
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     all_bugs = load_bugs()
     run_favs = load_run_favorites()
-    cases_url_map: dict[str, str] = {}
-    if CASES_DIR.exists():
-        for cp in CASES_DIR.glob("*.json"):
-            try:
-                cd = json.loads(cp.read_text(encoding="utf-8-sig"))
-                bu = str(cd.get("base_url") or "").strip()
-                if not bu:
-                    for st in (cd.get("steps") or []):
-                        if str(st.get("url") or "").startswith("http"):
-                            bu = str(st["url"]).strip()
-                            break
-                if bu:
-                    cases_url_map[cp.stem.lower()] = bu
-            except Exception:
-                pass
+    if (now_ts - _CASES_URL_CACHE["ts"]) < 30.0 and _CASES_URL_CACHE["data"]:
+        cases_url_map = _CASES_URL_CACHE["data"]
+    else:
+        cases_url_map = {}
+        if CASES_DIR.exists():
+            for cp in CASES_DIR.glob("*.json"):
+                try:
+                    cd = json.loads(cp.read_text(encoding="utf-8-sig"))
+                    bu = str(cd.get("base_url") or "").strip()
+                    if not bu:
+                        for st in (cd.get("steps") or []):
+                            if str(st.get("url") or "").startswith("http"):
+                                bu = str(st["url"]).strip()
+                                break
+                    if bu:
+                        cases_url_map[cp.stem.lower()] = bu
+                except Exception:
+                    pass
+        _CASES_URL_CACHE["ts"] = now_ts
+        _CASES_URL_CACHE["data"] = cases_url_map
     items = []
-    for d in sorted([x for x in RUNS_DIR.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:200]:
+    for d in sorted([x for x in RUNS_DIR.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:60]:
         trace = d / "trace.zip"
         unity_trace = d / "emergent_trace.jsonl"
         report_p = d / "report.json"
@@ -359,6 +373,8 @@ def list_runs():
         except Exception:
             pass
     items.sort(key=lambda x: 0 if x.get("favorite") else 1)
+    _RUNS_CACHE["ts"] = time.time()
+    _RUNS_CACHE["data"] = items
     return items
 
 
@@ -3660,23 +3676,33 @@ async function runStorageCleanup() {
 }
 
 async function refreshAll() {
-  const [cases, runs, bugs] = await Promise.all([api('/api/cases'), api('/api/runs'), api('/api/bugs')]);
-  ALL_BUGS_CACHE = bugs || [];
-  ALL_RUNS_CACHE = runs || [];
-  ALL_CASES_CACHE = cases || [];
-  const openCnt = ALL_BUGS_CACHE.filter(b => b.status === 'OPEN' || b.status === 'STILL_BROKEN').length;
-  const fixedCnt = ALL_BUGS_CACHE.filter(b => b.status === 'FIXED').length;
-  if (document.getElementById('kpiOpen')) document.getElementById('kpiOpen').textContent = openCnt;
-  if (document.getElementById('kpiFixed')) document.getElementById('kpiFixed').textContent = fixedCnt;
-  if (document.getElementById('kpiRuns')) document.getElementById('kpiRuns').textContent = runs.length;
-  if (document.getElementById('kpiCases')) document.getElementById('kpiCases').textContent = cases.length;
-  if (document.getElementById('navCntBugs')) document.getElementById('navCntBugs').textContent = ALL_BUGS_CACHE.length;
-  if (document.getElementById('navCntRuns')) document.getElementById('navCntRuns').textContent = runs.length;
-  if (document.getElementById('navCntCases')) document.getElementById('navCntCases').textContent = cases.length;
-  populateBugFilters();
-  renderBugs();
-  renderCases();
-  renderRuns();
+  const pCases = api('/api/cases').then(cases => {
+    ALL_CASES_CACHE = cases || [];
+    if (document.getElementById('kpiCases')) document.getElementById('kpiCases').textContent = ALL_CASES_CACHE.length;
+    if (document.getElementById('navCntCases')) document.getElementById('navCntCases').textContent = ALL_CASES_CACHE.length;
+    renderCases();
+  }).catch(() => {});
+
+  const pBugs = api('/api/bugs').then(bugs => {
+    ALL_BUGS_CACHE = bugs || [];
+    const openCnt = ALL_BUGS_CACHE.filter(b => b.status === 'OPEN' || b.status === 'STILL_BROKEN').length;
+    const fixedCnt = ALL_BUGS_CACHE.filter(b => b.status === 'FIXED').length;
+    if (document.getElementById('kpiOpen')) document.getElementById('kpiOpen').textContent = openCnt;
+    if (document.getElementById('kpiFixed')) document.getElementById('kpiFixed').textContent = fixedCnt;
+    if (document.getElementById('navCntBugs')) document.getElementById('navCntBugs').textContent = ALL_BUGS_CACHE.length;
+    populateBugFilters();
+    renderBugs();
+    if (ALL_RUNS_CACHE.length) renderRuns();
+  }).catch(() => {});
+
+  const pRuns = api('/api/runs').then(runs => {
+    ALL_RUNS_CACHE = runs || [];
+    if (document.getElementById('kpiRuns')) document.getElementById('kpiRuns').textContent = ALL_RUNS_CACHE.length;
+    if (document.getElementById('navCntRuns')) document.getElementById('navCntRuns').textContent = ALL_RUNS_CACHE.length;
+    renderRuns();
+  }).catch(() => {});
+
+  await Promise.all([pCases, pBugs, pRuns]);
   if (CURRENT_VIEW === 'analytics') renderAnalytics();
   refreshStorageBadge();
   applyI18n();
@@ -3952,118 +3978,118 @@ function toggleLang() {
 let GUIDE_TOUR_STEP = 0;
 const GUIDE_TOUR_STEPS = [
   {
-    gif: '/assets/demo-saucedemo-bugs.gif',
+    gif: '/assets/tour-step1-start.gif',
     zh: {
-      short: '1. AI 实机抓 Bug',
-      tag: 'STEP 1 / 4 · Visual E2E 探索',
-      title: '第一步：让 AI 像真人一样逛页面、看图抓 Bug',
-      desc: '把一句指令发给你的 Coding Agent（如 Antigravity / Claude Code / Codex），RPT 会拉起 1920×1080 真实浏览器，边操作边看图、盯 F12 报错，遇到缺陷用红框高亮定格并自动录成 MP4。',
+      short: '1. 复制指令一键开跑',
+      tag: 'STEP 1 / 4 · 复制指令启动测试',
+      title: '第一步：复制指令发给 AI，全自动拉起浏览器开测',
+      desc: '在「快速开始」找到下方「方式一：单兵全自动闭环」的指令框，点「复制指令」粘贴给你的 AI 助手（Antigravity / Claude Code / Codex），它会自动拉起 1920×1080 真实浏览器录屏探索并回传缺陷到本看板。',
       bullets: [
-        '无需提前手写任何测试脚本，直接测真实业务页面',
-        '顶部冰蓝提示条全程播报当前操作，红框精准圈出缺陷位置',
-        '自动保存结构化动作日志（仅数 KB）与紧凑 H.264 MP4'
+        '无需提前手写任何测试脚本，一句话就能跑真机探索',
+        '也可以点右上角「复制 Harness 领单指令」让研发 AI 并发修单',
+        '全程 1080P 录屏 + F12 报错监听，自动沉淀结构化用例'
       ],
-      ctaLabel: '复制一步开跑指令',
+      ctaLabel: '立即复制开跑指令',
       ctaAction: "copyTextById('promptMode1')"
     },
     en: {
-      short: '1. Visual E2E Hunt',
-      tag: 'STEP 1 / 4 · Visual E2E Exploration',
-      title: 'Step 1: Let AI Explore Real Pages & Catch Bugs Visually',
-      desc: 'Send one prompt to your Coding Agent (Antigravity / Claude Code / Codex). RPT launches a 1920×1080 browser, inspects screenshots + F12 errors step by step, spotlights defects with a red box, and records a compact MP4.',
+      short: '1. Copy Prompt & Run',
+      tag: 'STEP 1 / 4 · Launch with One Prompt',
+      title: 'Step 1: Copy One Prompt to Launch Autonomous Visual E2E',
+      desc: 'Scroll down to Mode 1, click "Copy Prompt", and paste it into your Coding Agent (Antigravity / Claude Code / Codex). RPT launches a 1920×1080 browser, explores the real UI, and streams verified bugs back to this console.',
       bullets: [
-        'Zero pre-written scripts needed — explores live UI directly',
-        'Live HUD narrates every step and highlights bugs on video',
-        'Saves a ~4.7 KB structured action JSON alongside 1080P MP4'
+        'Zero pre-written scripts — one prompt starts live E2E exploration',
+        'Or click "Copy Claim Prompt" on the top bar for parallel dev fixing',
+        'Auto-records 1080P MP4 + F12 console/HTTP errors + 4.7 KB action JSON'
       ],
       ctaLabel: 'Copy Solo Loop Prompt',
       ctaAction: "copyTextById('promptMode1')"
     }
   },
   {
-    gif: '/assets/demo-console.gif',
+    gif: '/assets/tour-step2-bugs.gif',
     zh: {
-      short: '2. 看板派单与反摆烂验收',
-      tag: 'STEP 2 / 4 · TestOps 闭环治理',
-      title: '第二步：在控制台按项目查工单、派发修复并卡死门禁',
-      desc: '所有缺陷自动汇入「缺陷工单池」，支持按项目站点、测试批次和全文搜索秒查。研发 Agent 原子领单修码后，必须由独立 QA 拍新实图通过 5 道服务端反摆烂门禁才能核销。',
+      short: '2. 筛工单看实图与派修',
+      tag: 'STEP 2 / 4 · 缺陷工单池实战操作',
+      title: '第二步：按项目筛工单、放大看红框实图、一键派发修复',
+      desc: '点左侧「缺陷工单池」，用顶部的项目/站点下拉框或全文搜索快速锁定目标系统的缺陷；点缩略图直接放大看 1080P 实拍证据，确认后点「派发修复」或导出内嵌实图的 Excel 验收报告。',
       bullets: [
-        '工单卡片并排对比「缺陷原图」与「修复后实拍图」',
-        '5 道硬门禁严禁复用旧图、严禁停在登录页假装过关',
-        '一键导出内嵌真实截图的 Excel 验收报告直接交差'
+        '支持按项目站点、测试批次、状态、仅看有录屏多维组合秒搜',
+        '工单卡片并排对比「缺陷原图」与「修复后实拍图」，5 道硬门禁防摆烂',
+        '右上角「导出工单」一键生成内嵌真实图片的 Excel 直接交差'
       ],
       ctaLabel: '前往缺陷工单池',
       ctaAction: "switchView('issues')"
     },
     en: {
-      short: '2. Pool & Verify Gates',
-      tag: 'STEP 2 / 4 · Closed-Loop Governance',
-      title: 'Step 2: Triage Defects, Dispatch Fixes & Enforce 5 Hard Gates',
-      desc: 'Every bug lands in the Defect Pool with site, run, and full-text filters. Coding agents claim tickets atomically, while independent QA must submit fresh post-fix screenshots to pass 5 anti-slacking gates.',
+      short: '2. Filter Bugs & Proof',
+      tag: 'STEP 2 / 4 · Defect Pool Walkthrough',
+      title: 'Step 2: Filter by Project, Inspect 1080P Proof & Dispatch Fixes',
+      desc: 'Open "Defect Pool", filter by project/site or search any keyword, click thumbnails to inspect full 1080P visual proof, then dispatch to a coding agent or export an Excel report with embedded screenshots.',
       bullets: [
-        'Side-by-side Before / After real screenshot comparison',
-        'Blocks reused shots, missing proof, or /login page slacking',
-        '1-click Excel export with real screenshots embedded in cells'
+        'Multi-filter by project site, test run, status, or video availability',
+        'Side-by-side Before / After proof enforced by 5 anti-slacking gates',
+        '1-click Excel export with real screenshots embedded inside cells'
       ],
       ctaLabel: 'Open Defect Pool',
       ctaAction: "switchView('issues')"
     }
   },
   {
-    gif: '/assets/demo-orangehrm.gif',
+    gif: '/assets/tour-step3-runs.gif',
     zh: {
-      short: '3. 0-Token 高速回归',
-      tag: 'STEP 3 / 4 · 0-Token 确定性回放',
-      title: '第三步：用 4.7 KB 剧本 0-Token 回归，随时重拍视频防爆盘',
-      desc: 'AI 跑过一次就会自动沉淀到「0-Token 用例库」。后续发版回归完全不花大模型 Token，28 秒确定性重跑一遍；平时放心删掉旧视频腾硬盘，需要交差时随时重拍出一样的 1080P MP4。',
+      short: '3. 搜历史视频与播放',
+      tag: 'STEP 3 / 4 · 录屏与批次检索播放',
+      title: '第三步：在「录屏与批次」搜关键词秒找视频、点星置顶与播放',
+      desc: '点左侧「录屏与批次」，输入关键词（如 YOLO、OrangeHRM）或勾选「仅看有视频」即可秒找历史录屏；每条卡片直显视频大小（MB），点左侧 ☆ 收藏置顶，点「播放录屏」在线看或直接下载 MP4。',
       bullets: [
-        '1,000 份结构化剧本总共不到 5 MB，可直接入 Git 版本管理',
-        '点星收藏常用核心用例，自动置顶一键可见/静默回放',
-        '顶部「存储瘦身」一键清理 trace.zip 与冗余图，永不爆盘'
+        '支持按批次名、站点及关联工单全文搜索全部历史视频',
+        '直接显示每段视频体积（MB/KB），重要演示视频一键星标置顶',
+        '顶部「存储瘦身」可安全清理超大 trace.zip 与冗余图，不删 MP4'
+      ],
+      ctaLabel: '前往录屏与批次',
+      ctaAction: "switchView('runs')"
+    },
+    en: {
+      short: '3. Search & Play Video',
+      tag: 'STEP 3 / 4 · Recordings & Playback',
+      title: 'Step 3: Search Any Historical Recording, Pin Favorites & Play MP4',
+      desc: 'Open "Runs & Video", search by keyword (e.g. YOLO) or toggle "Has Video Only" to locate any recording instantly. Every card shows exact video size, supports star-pinning, and plays 1080P MP4 inline.',
+      bullets: [
+        'Full-text search across run names, sites, and linked bug titles',
+        'Displays exact MP4/WebM file size and lets you star-pin key demos',
+        'Top "Storage Prune" safely removes bloated traces while keeping MP4s'
+      ],
+      ctaLabel: 'Open Runs & Video',
+      ctaAction: "switchView('runs')"
+    }
+  },
+  {
+    gif: '/assets/tour-step4-cases.gif',
+    zh: {
+      short: '4. 0-Token 回放与向导',
+      tag: 'STEP 4 / 4 · 0-Token 用例库与人工向导',
+      title: '第四步：在「0-Token 用例库」收藏用例，一键回放或拉起人工向导',
+      desc: '点左侧「0-Token 用例库」，点 ☆ 收藏常用核心用例自动置顶；发版回归点「回放」零大模型消耗重跑一遍，新人测试或客户 UAT 点「人工向导」拉起红框带教浏览器一步步跟着点。',
+      bullets: [
+        '每份用例仅 ~4.7 KB JSON，可入 Git，随时重拍出 1080P 视频',
+        '支持「回放（可见）」「静默（后台）」和「人工向导（红框带教）」',
+        '支持「导出向导」打包分享给同事或客户，对方免配置直接跑'
       ],
       ctaLabel: '前往 0-Token 用例库',
       ctaAction: "switchView('cases')"
     },
     en: {
-      short: '3. 0-Token Replay',
-      tag: 'STEP 3 / 4 · Deterministic Regression',
-      title: 'Step 3: Replay at 0 Tokens & Re-Shoot 1080P Video On Demand',
-      desc: 'Every exploration is saved to the 0-Token Case Library. Run deterministic regressions with zero LLM cost; safely delete old videos anytime and re-shoot identical 1080P MP4 proof in seconds.',
+      short: '4. 0-Token & QA Coach',
+      tag: 'STEP 4 / 4 · Case Library & Guided Coach',
+      title: 'Step 4: Star Core Cases for 0-Token Replay or Guided Manual QA',
+      desc: 'Open "0-Token Cases", star your core workflows to pin them to the top. Click "Replay" for zero-token deterministic regression, or click "QA Coach" to launch a step-by-step red-spotlight browser guide.',
       bullets: [
-        '1,000 action scripts take < 5 MB and live cleanly in Git',
-        'Star & pin frequent cases for 1-click headed/headless replay',
-        '1-click Storage Prune cleans bloated traces without losing proof'
+        'Each case is a ~4.7 KB Git-friendly JSON that re-shoots 1080P video anytime',
+        '1-click Headed Replay, Headless CI Replay, or Interactive QA Coach',
+        'Export portable guide bundles to share with teammates or clients'
       ],
       ctaLabel: 'Open 0-Token Cases',
-      ctaAction: "switchView('cases')"
-    }
-  },
-  {
-    gif: '/assets/demo-guide.gif',
-    zh: {
-      short: '4. 交互式人工向导',
-      tag: 'STEP 4 / 4 · 衍生功能 Guided QA Coach',
-      title: '第四步：一键变身「人工测试向导」，带教新人与客户 UAT',
-      desc: '在用例库里点「人工向导」，浏览器顶部会出现跨页持久化的冰蓝向导栏和脉冲红框，一步步教真人怎么点；嫌填表麻烦还能点「替我执行」，遇到异常当场一键截图建单。',
-      bullets: [
-        '每一步自动红框聚光灯提示「点这里 / 填这里」',
-        '支持「上一步 / 替我执行 / 下一步 / 标记异常并建单」',
-        '自动拦截高危删除按钮，防误删生产/业务数据'
-      ],
-      ctaLabel: '去用例库体验人工向导',
-      ctaAction: "switchView('cases')"
-    },
-    en: {
-      short: '4. Guided QA Coach',
-      tag: 'STEP 4 / 4 · Derived Feature',
-      title: 'Step 4: Turn Any Case into an Interactive Manual QA Coach',
-      desc: 'Click "QA Coach" on any case to launch a guided browser with a persistent frosted-glass bar and pulsing red spotlight. Click "Auto-Execute Step" to fill forms for you, or file a live bug screenshot on the spot.',
-      bullets: [
-        'Pulsing red spotlight highlights exact buttons & inputs',
-        'Supports Prev / Auto-Execute / Next / File Live Bug',
-        'Automatic red-line guard blocks accidental destructive deletes'
-      ],
-      ctaLabel: 'Try QA Coach in Cases',
       ctaAction: "switchView('cases')"
     }
   }
