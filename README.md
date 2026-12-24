@@ -2,7 +2,7 @@
 
 # RPT · Replay Proof Test
 
-**视觉实证型 AI QA 闭环引擎与企业级 TestOps 控制台**
+**Coding Agent 时代的独立质检中台：Visual E2E + 自主修复对接 + 反摆烂验收闭环**
 
 **[简体中文](./README.md) | [English](./README.en.md)**
 
@@ -16,6 +16,19 @@
 ![RPT 企业级控制台动态演示](./assets/demo-console.gif)
 
 </div>
+
+---
+
+## 为什么做 RPT：生态定位与三环闭环
+
+写代码交给 Claude Code / Codex，浏览器驱动交给 Playwright。**RPT 定位为 Coding Agent 的外挂质检中台（QA Sidecar）**，打通 **Visual E2E → Autonomous Bug Fixing → Blind Verification Gate** 三环闭环：
+
+| 工具类别 | 代表项目 | 视觉 E2E 探索与留证 | 对接 AI 自主修码 | 独立盲测防摆烂门禁 | 0-Token 确定性回归 | 本地 / 内网部署 |
+|---|---|:-:|:-:|:-:|:-:|:-:|
+| **传统 E2E 底座** | Playwright / Cypress | 需手写脚本 | — | — | ✅ | ✅ |
+| **AI 浏览器 / 商业 SaaS** | Browser-Use / Midscene / Mabl | ✅ | — | — | 每次重烧 Token | 部分仅云端 |
+| **Coding Agent** | Claude Code / Codex / Cursor | 弱（易假装过关） | ✅ | 自测自审 | — | ✅ |
+| **RPT（本项目）** | **Replay Proof Test** | **✅ 1080P 实拍 + F12** | **✅ 原子领单派发** | **✅ 5 道服务端硬门禁** | **✅ 4.7 KB JSON 零消耗** | **✅ 纯本地零外传** |
 
 ---
 
