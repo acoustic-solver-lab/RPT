@@ -6,10 +6,11 @@
 
 *让 AI 不再“口头宣布已修复”——全程 1080P MP4 录屏取证 · 5 道反摆烂验收硬门禁 · 0-Token 确定性回归 · 自动生成交互式人工测试向导*
 
+[![Release](https://img.shields.io/badge/Release-v1.0.0%20Stable-16a34a.svg)](https://github.com/acoustic-solver-lab/RPT/releases/tag/v1.0.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563eb.svg)](./LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3b82f6.svg)](https://www.python.org/)
 [![Playwright](https://img.shields.io/badge/Engine-Playwright%201920%C3%971080-0ea5e9.svg)](https://playwright.dev/)
-[![Sister Repo: RPT-Unity](https://img.shields.io/badge/3D%20Game%20Edition-RPT--Unity-4f46e5.svg)](https://github.com/acoustic-solver-lab/RPT-Unity)
+[![Unity Branch](https://img.shields.io/badge/Branch-unity%20(3D%20Game)-4f46e5.svg)](https://github.com/acoustic-solver-lab/RPT/tree/unity)
 
 <br/>
 
@@ -175,9 +176,18 @@ py -3 scripts/dashboard.py --port 39899
 
 ---
 
-## 姊妹项目
+## 分支与稳定版本
 
-- **Unity 3D 游戏版**：[**RPT-Unity**](https://github.com/acoustic-solver-lab/RPT-Unity)（独立端口 `39900`，1920×1080 MP4 录屏 + 2D 战术雷达回放 + NTFS-Junction 零拷贝并发沙箱池 + 3 槽滚动 960×540 省 Token 预览）。
+本仓库采用**单仓双分支**统一管理，稳定版为 [**`v1.0.0`**](https://github.com/acoustic-solver-lab/RPT/releases/tag/v1.0.0)：
+
+- **`main` 分支（默认 · 端口 `39899`）**：Web 浏览器 + 托管终端视觉实证 QA 控制台与闭环技能。
+  ```powershell
+  git clone -b v1.0.0 https://github.com/acoustic-solver-lab/RPT.git
+  ```
+- **[`unity` 分支](https://github.com/acoustic-solver-lab/RPT/tree/unity)（Tag `v1.0.0-unity` · 端口 `39900`）**：Unity 3D 游戏版（1920×1080 MP4 录屏 + 2D 战术雷达回放 + NTFS-Junction 零拷贝并发沙箱池 + 3 槽滚动 960×540 省 Token 预览）。
+  ```powershell
+  git clone -b unity https://github.com/acoustic-solver-lab/RPT.git
+  ```
 
 ## License
 
