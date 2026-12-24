@@ -73,6 +73,35 @@ TERM_REPLAY_PY = TERM_SKILL_ROOT / "scripts" / "term_replay.py"
 TERM_BUGS_STORE = TERM_RUNTIME_DIR / "bugs_store.json"
 TERM_SESSIONS_JSON = TERM_RUNTIME_DIR / "sessions.json"
 BUGS_STORE = SKILL_ROOT / "memory" / "bugs_store.json"
+CASE_FAVS_STORE = SKILL_ROOT / "memory" / "case_favorites.json"
+
+
+def load_case_favorites() -> set:
+    if CASE_FAVS_STORE.exists():
+        try:
+            data = json.loads(CASE_FAVS_STORE.read_text(encoding="utf-8-sig"))
+            if isinstance(data, list):
+                return set(str(x) for x in data if x)
+        except Exception:
+            pass
+    return set()
+
+
+def toggle_case_favorite(filename: str):
+    fname = str(filename or "").strip()
+    if not fname:
+        return False, False, []
+    favs = load_case_favorites()
+    if fname in favs:
+        favs.remove(fname)
+        is_fav = False
+    else:
+        favs.add(fname)
+        is_fav = True
+    fav_list = sorted(favs)
+    CASE_FAVS_STORE.parent.mkdir(parents=True, exist_ok=True)
+    CASE_FAVS_STORE.write_text(json.dumps(fav_list, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True, is_fav, fav_list
 BUGS_LOCK = threading.Lock()
 MAX_FIX_ROUNDS = 3
 
@@ -92,6 +121,7 @@ def resolve_repo_dir(bug_url: str, requested_repo: str) -> str:
 
 def list_cases():
     CASES_DIR.mkdir(parents=True, exist_ok=True)
+    favs = load_case_favorites()
     items = []
     for p in sorted(CASES_DIR.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
         try:
@@ -103,9 +133,10 @@ def list_cases():
                 "steps": len(data.get("steps", [])),
                 "has_teardown": bool(data.get("teardown")),
                 "bugs_count": len(data.get("bugs_discovered", [])),
+                "favorite": p.name in favs,
             })
         except Exception as e:
-            items.append({"file": p.name, "name": p.stem, "target_type": "web", "steps": 0, "error": str(e)})
+            items.append({"file": p.name, "name": p.stem, "target_type": "web", "steps": 0, "favorite": p.name in favs, "error": str(e)})
     term_cases_dir = TERM_RUNTIME_DIR / "cases"
     if term_cases_dir.exists():
         for p in sorted(term_cases_dir.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
@@ -120,9 +151,11 @@ def list_cases():
                     "has_teardown": False,
                     "bugs_count": 0,
                     "term_case_path": str(p),
+                    "favorite": p.name in favs,
                 })
             except Exception as e:
-                items.append({"file": p.name, "name": p.stem, "target_type": "terminal", "steps": 0, "error": str(e)})
+                items.append({"file": p.name, "name": p.stem, "target_type": "terminal", "steps": 0, "favorite": p.name in favs, "error": str(e)})
+    items.sort(key=lambda x: 0 if x.get("favorite") else 1)
     return items
 
 
@@ -2008,9 +2041,11 @@ HTML_PAGE = r"""<!doctype html>
         <section id="colLeft">
           <!-- 0-TOKEN REPLAY CASES (COMPACT) -->
           <div class="card" id="cardCases">
-            <div class="card-head">
+            <div class="card-head" style="flex-wrap:wrap;gap:8px;">
               <h2 class="card-title">0-Token 回放用例</h2>
-              <div class="btns">
+              <div class="btns" style="flex-wrap:wrap;">
+                <input id="caseSearch" class="inp" oninput="CASE_PAGE=1;renderCases()" style="width:180px;padding:4px 8px;font-size:12px;" placeholder="搜用例名 / 文件名..." />
+                <button id="caseFavOnlyBtn" onclick="toggleCaseFavOnly()" style="padding:4px 9px;font-size:12px;" title="只看已收藏的常用用例">★ 收藏 (0)</button>
                 <input type="file" id="importCaseInput" accept=".json,.zip" style="display:none;" onchange="handleImportCase(this)">
                 <button onclick="document.getElementById('importCaseInput').click()" style="padding:4px 9px;font-size:12px;" title="导入他人分享的 .json 用例或 RPT .zip 向导包">📥 导入向导</button>
                 <select id="slowMs" style="padding:4px 8px;font-size:12px;">
@@ -2217,7 +2252,8 @@ let BUG_PAGE_SIZE = 8;
 let RUN_PAGE = 1;
 let RUN_PAGE_SIZE = 5;
 let CASE_PAGE = 1;
-let CASE_PAGE_SIZE = 5;
+let CASE_PAGE_SIZE = 8;
+let CASE_FAV_ONLY = false;
 
 function escHtml(s) {
   return String(s == null ? '' : s)
@@ -2928,20 +2964,64 @@ function renderBugs() {
   if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
 }
 
+function toggleCaseFavOnly() {
+  CASE_FAV_ONLY = !CASE_FAV_ONLY;
+  CASE_PAGE = 1;
+  renderCases();
+}
+
+async function toggleCaseFavorite(file) {
+  try {
+    const res = await api('/api/cases/favorite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file }),
+    });
+    if (res && res.ok) {
+      const favSet = new Set(res.favorites || []);
+      ALL_CASES_CACHE.forEach(c => { c.favorite = favSet.has(c.file); });
+      ALL_CASES_CACHE.sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+      renderCases();
+    }
+  } catch (e) {
+    alert('收藏失败: ' + e);
+  }
+}
+
 function renderCases() {
   const cEl = document.getElementById('casesList');
   if (!cEl) return;
-  const total = ALL_CASES_CACHE.length;
+  const favCnt = (ALL_CASES_CACHE || []).filter(c => c.favorite).length;
+  const favBtn = document.getElementById('caseFavOnlyBtn');
+  if (favBtn) {
+    favBtn.textContent = `★ 收藏 (${favCnt})`;
+    favBtn.style.borderColor = CASE_FAV_ONLY ? '#f59e0b' : '';
+    favBtn.style.background = CASE_FAV_ONLY ? '#fffbeb' : '';
+    favBtn.style.color = CASE_FAV_ONLY ? '#b45309' : '';
+    favBtn.style.fontWeight = CASE_FAV_ONLY ? '700' : '';
+  }
+  const kw = (document.getElementById('caseSearch')?.value || '').trim().toLowerCase();
+  const list = (ALL_CASES_CACHE || []).filter(c => {
+    if (CASE_FAV_ONLY && !c.favorite) return false;
+    if (kw && !(`${c.name || ''} ${c.file || ''}`).toLowerCase().includes(kw)) return false;
+    return true;
+  });
+  const total = list.length;
   const totalPages = Math.max(1, Math.ceil(total / CASE_PAGE_SIZE));
   if (CASE_PAGE > totalPages) CASE_PAGE = totalPages;
-  const slice = ALL_CASES_CACHE.slice((CASE_PAGE - 1) * CASE_PAGE_SIZE, CASE_PAGE * CASE_PAGE_SIZE);
+  const slice = list.slice((CASE_PAGE - 1) * CASE_PAGE_SIZE, CASE_PAGE * CASE_PAGE_SIZE);
   const rows = slice.length ? slice.map(c => {
     const isTerm = c.target_type === 'terminal';
+    const isFav = !!c.favorite;
+    const safeFileJs = String(c.file || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     return `
-    <div class="case-row">
-      <div style="min-width:0;">
-        <div class="title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(c.name)}</div>
-        <div class="meta" style="margin-top:2px;"><span class="badge ${isTerm?'b-ok':(c.target_type==='unity'?'b-unity':'b-info')}">${isTerm?'Terminal':(c.target_type==='unity'?'Unity':'Web')}</span><span>${c.steps} 步</span><span class="mono">${escHtml(c.file)}</span></div>
+    <div class="case-row" style="${isFav ? 'border-color:#fde68a;background:#fffdf5;' : ''}">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+        <button onclick="toggleCaseFavorite('${safeFileJs}')" title="${isFav ? '取消收藏' : '收藏并置顶此用例'}" style="border:none;background:transparent;padding:2px 4px;font-size:17px;line-height:1;cursor:pointer;color:${isFav ? '#f59e0b' : '#cbd5e1'};flex-shrink:0;">${isFav ? '★' : '☆'}</button>
+        <div style="min-width:0;">
+          <div class="title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(c.name)}</div>
+          <div class="meta" style="margin-top:2px;"><span class="badge ${isTerm?'b-ok':(c.target_type==='unity'?'b-unity':'b-info')}">${isTerm?'Terminal':(c.target_type==='unity'?'Unity':'Web')}</span><span>${c.steps} 步</span><span class="mono">${escHtml(c.file)}</span></div>
+        </div>
       </div>
       <div class="btns" style="flex-shrink:0;">
         ${isTerm
@@ -2949,7 +3029,7 @@ function renderCases() {
           : `<button class="primary" style="padding:4px 10px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', false)">回放</button><button style="padding:4px 9px;font-size:12px;" onclick="runGuide('${escHtml(c.file)}')" title="打开可见浏览器，一步步高亮带教人工测试，支持下一步/替我执行/现场标记异常建单">人工向导</button><button style="padding:4px 9px;font-size:12px;" onclick="runCase('${escHtml(c.file)}', true)">静默</button><button style="padding:4px 9px;font-size:12px;" onclick="openExportModal('${escHtml(c.file)}','${escHtml(c.name)}')" title="导出便携向导包或 RPT 完整录屏向导包分享给他人">📤 导出向导</button>`}
       </div>
     </div>`;
-  }).join('') : '<div class="meta">暂无用例</div>';
+  }).join('') : `<div class="meta" style="padding:10px 0;">${CASE_FAV_ONLY ? '暂无收藏用例（点击用例左侧 ☆ 即可收藏置顶）' : '暂无匹配用例'}</div>`;
   const pager = total > CASE_PAGE_SIZE ? `
     <div class="pager">
       <span>共 ${total} 条 · 第 ${CASE_PAGE} / ${totalPages} 页</span>
@@ -3434,6 +3514,7 @@ const I18N_PATTERNS = [
   [/^存储 ([\d.]+MB)$/, 'Storage $1'],
   [/^运行中 (\d+) 个任务$/, '$1 running'],
   [/^工单 (\d+)$/, '$1 bugs'],
+  [/^★ 收藏 \((\d+)\)$/, '★ Favorites ($1)'],
   [/^截图取证：(\d+) 张$/, 'Screenshots: $1'],
 ];
 
@@ -3456,6 +3537,7 @@ function applyI18n() {
   // Translate placeholders
   const phMap = {
     '搜标题 / 现象 / URL / 批次 / 单号...': 'Search title / symptom / URL / run / ID...',
+    '搜用例名 / 文件名...': 'Search case name / file...',
     '关联代码仓库路径（可选）': 'Target repository path (optional)',
   };
   document.querySelectorAll('input[placeholder]').forEach(el => {
@@ -4056,6 +4138,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/cases/import":
             ok, msg, imported = import_case_bundle(body.get("filename", ""), body.get("content_b64", ""))
             self._json({"ok": ok, "message": msg, "imported": imported})
+        elif self.path == "/api/cases/favorite":
+            ok, is_fav, favs = toggle_case_favorite(body.get("file", ""))
+            self._json({"ok": ok, "favorite": is_fav, "favorites": favs})
         elif self.path == "/api/emergent":
             ok, msg = start_emergent(
                 body.get("start_url", "http://localhost:3000"),
