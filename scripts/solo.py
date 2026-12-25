@@ -255,11 +255,15 @@ class SoloSession:
             self.browser = self.pw.chromium.launch(headless=False, slow_mo=350, args=launch_args)
         video_dir = self.run_dir / "video"
         video_dir.mkdir(parents=True, exist_ok=True)
+        rec_w = 1280 if vp_w > 1280 else vp_w
+        rec_h = int(vp_h * rec_w / vp_w) if vp_w > 1280 else vp_h
+        rec_w -= rec_w % 2
+        rec_h -= rec_h % 2
         self.context = self.browser.new_context(
             viewport={"width": vp_w, "height": vp_h},
             ignore_https_errors=True,
             record_video_dir=str(video_dir),
-            record_video_size={"width": vp_w, "height": vp_h},
+            record_video_size={"width": rec_w, "height": rec_h},
         )
         if self.enable_trace:
             self.context.tracing.start(screenshots=True, snapshots=True, sources=False)
@@ -340,23 +344,19 @@ class SoloSession:
                     trim_ss = 0.0
                     if self._first_active_ts > self._rec_start_ts:
                         trim_ss = max(0.0, self._first_active_ts - self._rec_start_ts - 0.5)
-                    if src_mb > 40.0:
-                        out = src
-                        tmp_out = vid_dir / (src.stem + ".seekfix.tmp.webm")
-                        ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-err_detect", "ignore_err", "-i", str(src), "-c", "copy", "-an", str(tmp_out)]
-                        remove_src = False
-                    else:
-                        out = vid_dir / (src.stem + ".mp4")
-                        tmp_out = vid_dir / (src.stem + ".tmp.mp4")
-                        ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-err_detect", "ignore_err"]
-                        if trim_ss >= 1.5:
-                            ff_cmd.extend(["-ss", f"{trim_ss:.2f}"])
-                        ff_cmd.extend([
-                            "-i", str(src),
-                            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
-                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
-                        ])
-                        remove_src = True
+                    out = vid_dir / (src.stem + ".mp4")
+                    tmp_out = vid_dir / (src.stem + ".tmp.mp4")
+                    ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-err_detect", "ignore_err"]
+                    if trim_ss >= 1.5:
+                        ff_cmd.extend(["-ss", f"{trim_ss:.2f}"])
+                    ff_cmd.extend([
+                        "-i", str(src),
+                        "-vf", "scale='min(1280,iw)':-2",
+                        "-r", "8",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
+                    ])
+                    remove_src = True
                     helper_code = (
                         "import pathlib, subprocess\n"
                         f"ff_cmd = {ff_cmd!r}\n"
