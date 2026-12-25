@@ -246,9 +246,9 @@ def list_runs(force: bool = False):
     all_bugs = load_bugs()
     run_favs = load_run_favorites()
     if (now_ts - _CASES_URL_CACHE["ts"]) < 30.0 and _CASES_URL_CACHE["data"]:
-        cases_url_map = _CASES_URL_CACHE["data"]
+        cases_meta_map = _CASES_URL_CACHE["data"]
     else:
-        cases_url_map = {}
+        cases_meta_map = {}
         if CASES_DIR.exists():
             for cp in CASES_DIR.glob("*.json"):
                 try:
@@ -259,12 +259,16 @@ def list_runs(force: bool = False):
                             if str(st.get("url") or "").startswith("http"):
                                 bu = str(st["url"]).strip()
                                 break
-                    if bu:
-                        cases_url_map[cp.stem.lower()] = bu
+                    cases_meta_map[cp.stem.lower()] = {
+                        "url": bu,
+                        "steps": len(cd.get("steps") or []),
+                        "name": str(cd.get("name") or "").strip(),
+                    }
                 except Exception:
                     pass
         _CASES_URL_CACHE["ts"] = now_ts
-        _CASES_URL_CACHE["data"] = cases_url_map
+        _CASES_URL_CACHE["data"] = cases_meta_map
+    cases_url_map = {k: v["url"] for k, v in cases_meta_map.items() if isinstance(v, dict) and v.get("url")}
     items = []
     for d in sorted([x for x in RUNS_DIR.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)[:60]:
         trace = d / "trace.zip"
@@ -306,7 +310,29 @@ def list_runs(force: bool = False):
         ]
         run_bugs_cnt = len(matched_bugs)
         case_title = report.get("case", d.name) if report else d.name
+        # Backfill real step count & readable case title from matching cases/*.json for solo runs
+        dn_low = d.name.lower()
+        m_ts_slug = re.match(r"^(\d{8}-\d{6})-(.+)$", dn_low)
+        matched_meta = None
+        if m_ts_slug:
+            ts_part, rest_slug = m_ts_slug.group(1), m_ts_slug.group(2)
+            exact_key = f"{rest_slug}-{ts_part}"
+            matched_meta = cases_meta_map.get(exact_key) or cases_meta_map.get(rest_slug)
+            if not matched_meta:
+                for ck, cv in cases_meta_map.items():
+                    if ts_part in ck or (len(rest_slug) >= 6 and rest_slug in ck):
+                        matched_meta = cv
+                        break
+        if isinstance(matched_meta, dict):
+            if steps_done == 0 and matched_meta.get("steps"):
+                steps_done = int(matched_meta["steps"])
+            if case_title == d.name and matched_meta.get("name"):
+                case_title = matched_meta["name"]
         project_name, login_url = _infer_run_context(d.name, case_title, report, matched_bugs, cases_url_map)
+        if case_title == d.name and project_name and project_name != d.name:
+            m_t = re.match(r"^\d{4}(\d{2})(\d{2})-(\d{2})(\d{2})", d.name)
+            ts_lbl = f"{m_t.group(1)}-{m_t.group(2)} {m_t.group(3)}:{m_t.group(4)} · " if m_t else ""
+            case_title = f"{ts_lbl}{project_name}"
         linked_bugs = [
             {"id": b.get("id", ""), "title": b.get("title", ""), "status": b.get("status", "OPEN")}
             for b in matched_bugs[:8]
@@ -2898,19 +2924,19 @@ HTML_PAGE = r"""<!doctype html>
                 <button onclick="refreshAll()" style="padding:4px 9px;font-size:12px;">刷新</button>
               </div>
             </div>
-            <div class="filter-bar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:7px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
-              <select id="runTargetFilter" onchange="RUN_TARGET=this.value;RUN_PAGE=1;renderRuns()" style="padding:4px 8px;font-size:12px;">
+            <div class="filter-bar" id="runFilterBar" style="justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;padding:7px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+              <select id="runTargetFilter" onchange="RUN_TARGET=this.value;RUN_PAGE=1;renderRuns()" style="height:30px;padding:0 8px;font-size:12px;">
                 <option value="ALL">全部端侧</option>
                 <option value="web">Web 浏览器</option>
                 <option value="terminal">终端托管 (Terminal)</option>
               </select>
-              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:2px 4px;">
+              <label style="display:inline-flex;align-items:center;gap:4px;height:30px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:0 4px;">
                 <input type="checkbox" id="runHasVidOnly" onchange="RUN_HAS_VID=this.checked;RUN_PAGE=1;renderRuns()" /> 仅看有视频
               </label>
-              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:2px 4px;">
+              <label style="display:inline-flex;align-items:center;gap:4px;height:30px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:0 4px;">
                 <input type="checkbox" id="runHasBugsOnly" onchange="RUN_HAS_BUGS=this.checked;RUN_PAGE=1;renderRuns()" /> 仅看有缺陷
               </label>
-              <button id="runResetBtn" onclick="resetRunFilters()" style="padding:3px 9px;font-size:12px;margin-left:auto;display:none;">重置筛选</button>
+              <button id="runResetBtn" onclick="resetRunFilters()" style="height:30px;padding:0 10px;font-size:12px;margin-left:auto;display:none;">重置筛选</button>
             </div>
             <div id="runsList">加载中...</div>
           </div>
@@ -4361,17 +4387,18 @@ function renderAnalytics() {
   // 4. Recent runs quality table
   const tblEl = document.getElementById('anaRunsTable');
   if (tblEl) {
+    const isEn = typeof CURRENT_LANG !== 'undefined' && CURRENT_LANG === 'en';
     tblEl.innerHTML = runs.length ? `<table class="ent-table">
-      <thead><tr><th>测试批次</th><th>端侧</th><th>步骤/命令</th><th>截图取证</th><th>关联工单</th><th>状态</th></tr></thead>
+      <thead><tr><th>${isEn ? 'Test Run' : '测试批次'}</th><th>${isEn ? 'Target' : '端侧'}</th><th>${isEn ? 'Steps / Cmds' : '步骤/命令'}</th><th>${isEn ? 'Screenshots' : '截图取证'}</th><th>${isEn ? 'Linked Bugs' : '关联工单'}</th><th>${isEn ? 'Status' : '状态'}</th></tr></thead>
       <tbody>${runs.slice(0, 10).map(r => `<tr>
         <td><div style="font-weight:600;">${escHtml(r.case)}</div><div class="mono">${escHtml(r.id)}</div></td>
         <td><span class="badge ${r.target_type==='terminal'?'b-ok':(r.target_type==='unity'?'b-unity':'b-info')}">${r.target_type==='terminal'?'Terminal':(r.target_type==='unity'?'Unity':'Web')}</span></td>
         <td>${r.steps_done || 0}</td>
-        <td>${(r.shots && r.shots.length) || 0} 张</td>
-        <td>${r.run_bugs_count || 0} 条</td>
-        <td>${r.fails ? '<span class="badge b-bug">存在异常</span>' : '<span class="badge b-ok">正常</span>'}</td>
+        <td>${(r.shots && r.shots.length) || 0}${isEn ? '' : ' 张'}</td>
+        <td>${r.run_bugs_count || 0}${isEn ? '' : ' 条'}</td>
+        <td>${r.fails ? `<span class="badge b-bug">${isEn ? 'Failed' : '存在异常'}</span>` : `<span class="badge b-ok">${isEn ? 'OK' : '正常'}</span>`}</td>
       </tr>`).join('')}</tbody>
-    </table>` : '<div class="meta">暂无测试批次</div>';
+    </table>` : `<div class="meta">${isEn ? 'No test runs yet' : '暂无测试批次'}</div>`;
   }
 }
 
@@ -4496,6 +4523,11 @@ const I18N_EXACT = {
   '蓝柱：新发现': 'Blue: Found',
   '绿柱：已核销': 'Green: Closed',
   '近期测试批次质量明细': 'Recent Test Runs Breakdown',
+  '导出工单 (含图)': 'Export Tickets (HD)',
+  '测试批次': 'Test Run',
+  '步骤/命令': 'Steps / Cmds',
+  '正常': 'OK',
+  '存在异常': 'Failed',
   '批次 ID': 'Run ID',
   '端侧': 'Target',
   '关联工单': 'Linked Bugs',
