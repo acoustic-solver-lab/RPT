@@ -2902,13 +2902,27 @@ HTML_PAGE = r"""<!doctype html>
                 <option value="ALL">全部测试批次</option>
               </select>
               <select id="bugSort" onchange="BUG_SORT=this.value;BUG_PAGE=1;renderBugs()" style="height:30px;padding:0 8px;font-size:12px;" title="排序方式">
-                <option value="newest">最新优先</option>
-                <option value="oldest">最早优先</option>
+                <option value="newest">最新创建</option>
+                <option value="oldest">最早创建</option>
+                <option value="severity">严重度优先 (P0→P3)</option>
+                <option value="open_first">待处理优先</option>
               </select>
               <label style="display:inline-flex;align-items:center;gap:4px;height:30px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:0 4px;">
                 <input type="checkbox" id="bugHasVidOnly" onchange="BUG_HAS_VID=this.checked;BUG_PAGE=1;renderBugs()" /> 仅看有录屏
               </label>
               <button id="bugResetBtn" onclick="resetBugFilters()" style="height:30px;padding:0 10px;font-size:12px;margin-left:auto;display:none;">重置筛选</button>
+            </div>
+            <div class="filter-bar" id="bugBatchBar" style="justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:6px 10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;">
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#1e3a8a;cursor:pointer;user-select:none;">
+                <input type="checkbox" id="bugSelectPageChk" onchange="toggleSelectBugPage(this.checked)" /> 全选本页
+              </label>
+              <button id="bugSelectAllOpenBtn" onclick="selectAllFilteredOpenBugs()" style="height:28px;padding:0 9px;font-size:12px;">全选筛选待修 (0)</button>
+              <button id="bugClearSelBtn" onclick="clearBugSelection()" style="height:28px;padding:0 9px;font-size:12px;display:none;">清空选择</button>
+              <span id="bugSelCount" style="font-size:12px;font-weight:600;color:#1d4ed8;">已选 0 条</span>
+              <div class="btns" style="margin-left:auto;gap:6px;">
+                <button id="bugBatchCopyBtn" onclick="copySelectedBugsPrompt()" disabled style="height:28px;padding:0 10px;font-size:12px;">复制选中工单指令</button>
+                <button id="bugBatchDispatchBtn" class="primary" onclick="batchDispatchSelected()" disabled style="height:28px;padding:0 12px;font-size:12px;">一键批量派发 (0)</button>
+              </div>
             </div>
 
             <div id="bugsList">暂无缺陷工单</div>
@@ -3131,6 +3145,9 @@ let BUG_FILTER = 'ALL';
 let BUG_SITE = 'ALL';
 let BUG_RUN = 'ALL';
 let BUG_SORT = 'newest';
+const SELECTED_BUG_IDS = new Set();
+let LAST_FILTERED_BUGS = [];
+let LAST_PAGE_BUGS = [];
 let BUG_HAS_VID = false;
 let BUG_PAGE = 1;
 let BUG_PAGE_SIZE = 8;
@@ -3886,18 +3903,44 @@ function renderBugs() {
   }).sort((a, b) => {
     const ta = String(a.created_at || '');
     const tb = String(b.created_at || '');
-    return BUG_SORT === 'oldest' ? ta.localeCompare(tb) : tb.localeCompare(ta);
+    if (BUG_SORT === 'oldest') return ta.localeCompare(tb);
+    if (BUG_SORT === 'severity') {
+      const rankSev = x => {
+        const s = `${x.level || ''} ${x.title || ''}`.toUpperCase();
+        if (/\bP0\b|阻塞|崩溃|白屏|死锁/.test(s)) return 0;
+        if (/\bP1\b|功能|核心|失效|报错|404|500/.test(s)) return 1;
+        if (/\bP2\b|界面|UI|布局|样式|交互|排版/.test(s)) return 2;
+        if (/\bP3\b|文案|建议|优化/.test(s)) return 3;
+        return 1;
+      };
+      return (rankSev(a) - rankSev(b)) || tb.localeCompare(ta);
+    }
+    if (BUG_SORT === 'open_first') {
+      const rankSt = x => {
+        const st = String(x.status || 'OPEN').toUpperCase();
+        if (st === 'REJECTED') return 0;
+        if (st === 'OPEN') return 1;
+        if (st === 'VERIFYING') return 2;
+        if (st === 'FIXING' || st === 'CLAIMED') return 3;
+        return 4;
+      };
+      return (rankSt(a) - rankSt(b)) || tb.localeCompare(ta);
+    }
+    return tb.localeCompare(ta);
   });
 
   const total = list.length;
+  LAST_FILTERED_BUGS = list;
   const allTotal = (ALL_BUGS_CACHE || []).length;
   const totalPages = Math.max(1, Math.ceil(total / BUG_PAGE_SIZE));
   if (BUG_PAGE > totalPages) BUG_PAGE = totalPages;
   const start = (BUG_PAGE - 1) * BUG_PAGE_SIZE;
   const slice = list.slice(start, start + BUG_PAGE_SIZE);
+  LAST_PAGE_BUGS = slice;
 
   const cardsHtml = slice.length ? slice.map(b => {
     const bid = escHtml(b.id);
+    const isSel = SELECTED_BUG_IDS.has(b.id);
     const title = escHtml(b.title);
     const actual = escHtml((b.actual || '-').slice(0, 120));
     const status = escHtml(b.status);
@@ -3923,8 +3966,9 @@ function renderBugs() {
       }
     }
     return `
-    <div class="row">
-      <div class="row-top">
+    <div class="row" style="${isSel ? 'border-color:#60a5fa;background:#f0f7ff;' : ''}">
+      <div class="row-top" style="align-items:center;gap:8px;">
+        <input type="checkbox" class="bug-chk" data-id="${bid}" ${isSel ? 'checked' : ''} onchange="toggleBugSelect('${bid}', this.checked)" style="width:15px;height:15px;cursor:pointer;flex-shrink:0;" title="勾选此工单用于批量派发" />
         <div class="title" style="flex:1;">${title}</div>
         <span class="badge ${b.status==='FIXED'?'b-ok':(b.status.startsWith('FIX')||b.status.startsWith('QUEUED')||b.status==='VERIFYING'?'b-info':'b-bug')}">${status}${b.round?(' · R'+b.round):''}</span>
       </div>
@@ -3968,7 +4012,97 @@ function renderBugs() {
     </div>` : '';
 
   bEl.innerHTML = cardsHtml + pagerHtml;
+  updateBugBatchBar();
   if (typeof applyI18n === 'function' && CURRENT_LANG === 'en') applyI18n();
+}
+
+function toggleBugSelect(id, checked) {
+  if (checked) SELECTED_BUG_IDS.add(id);
+  else SELECTED_BUG_IDS.delete(id);
+  renderBugs();
+}
+
+function toggleSelectBugPage(checked) {
+  (LAST_PAGE_BUGS || []).forEach(b => {
+    if (checked) SELECTED_BUG_IDS.add(b.id);
+    else SELECTED_BUG_IDS.delete(b.id);
+  });
+  renderBugs();
+}
+
+function selectAllFilteredOpenBugs() {
+  const openList = (LAST_FILTERED_BUGS || []).filter(b => {
+    const st = String(b.status || 'OPEN').toUpperCase();
+    return st !== 'FIXED' && st !== 'CLOSED' && st !== 'DISMISSED';
+  });
+  const targets = openList.length ? openList : (LAST_FILTERED_BUGS || []);
+  targets.forEach(b => SELECTED_BUG_IDS.add(b.id));
+  renderBugs();
+}
+
+function clearBugSelection() {
+  SELECTED_BUG_IDS.clear();
+  renderBugs();
+}
+
+function updateBugBatchBar() {
+  const validIds = new Set((ALL_BUGS_CACHE || []).map(b => b.id));
+  for (const id of Array.from(SELECTED_BUG_IDS)) {
+    if (!validIds.has(id)) SELECTED_BUG_IDS.delete(id);
+  }
+  const n = SELECTED_BUG_IDS.size;
+  const en = typeof CURRENT_LANG !== 'undefined' && CURRENT_LANG === 'en';
+  const cntEl = document.getElementById('bugSelCount');
+  if (cntEl) cntEl.textContent = en ? `Selected: ${n}` : `已选 ${n} 条`;
+  const clrBtn = document.getElementById('bugClearSelBtn');
+  if (clrBtn) clrBtn.style.display = n > 0 ? 'inline-block' : 'none';
+  const dispBtn = document.getElementById('bugBatchDispatchBtn');
+  if (dispBtn) {
+    dispBtn.disabled = n === 0;
+    dispBtn.textContent = en ? `Batch Dispatch (${n})` : `一键批量派发 (${n})`;
+  }
+  const copyBtn = document.getElementById('bugBatchCopyBtn');
+  if (copyBtn) copyBtn.disabled = n === 0;
+  const openCnt = (LAST_FILTERED_BUGS || []).filter(b => {
+    const st = String(b.status || 'OPEN').toUpperCase();
+    return st !== 'FIXED' && st !== 'CLOSED' && st !== 'DISMISSED';
+  }).length;
+  const allOpenBtn = document.getElementById('bugSelectAllOpenBtn');
+  if (allOpenBtn) allOpenBtn.textContent = en ? `Select All Open (${openCnt})` : `全选筛选待修 (${openCnt})`;
+  const pageChk = document.getElementById('bugSelectPageChk');
+  if (pageChk) {
+    const pIds = (LAST_PAGE_BUGS || []).map(b => b.id);
+    pageChk.checked = pIds.length > 0 && pIds.every(id => SELECTED_BUG_IDS.has(id));
+  }
+}
+
+async function batchDispatchSelected() {
+  const ids = Array.from(SELECTED_BUG_IDS);
+  if (!ids.length) return;
+  const fixer = document.getElementById('fixerAgent').value;
+  const repo_dir = document.getElementById('fixerRepo').value;
+  if (!confirm(`确认一键批量派发选中的 ${ids.length} 条工单给 ${fixer} 吗？`)) return;
+  const btn = document.getElementById('bugBatchDispatchBtn');
+  if (btn) { btn.disabled = true; btn.textContent = `派发中 (${ids.length})...`; }
+  try {
+    const res = await api('/api/bugs/batch-dispatch', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ ids, fixer, repo_dir })
+    });
+    alert(res.message || `已批量派发 ${ids.length} 条工单`);
+    if (res.ok) SELECTED_BUG_IDS.clear();
+  } finally {
+    refreshAll();
+    pollJob();
+  }
+}
+
+function copySelectedBugsPrompt() {
+  const ids = Array.from(SELECTED_BUG_IDS);
+  if (!ids.length) return;
+  const txt = `请使用 rpt 研发领单模式，依次修复以下指定的 ${ids.length} 条缺陷工单（修完每条后务必调用 POST http://127.0.0.1:39899/api/bugs/notify-fixed 触发独立盲测验收）：${ids.join(', ')}`;
+  navigator.clipboard.writeText(txt).then(() => alert(`已复制 ${ids.length} 条工单的定向领单指令！`)).catch(() => window.prompt('请手动复制：', txt));
 }
 
 function toggleCaseFavOnly() {
@@ -4550,6 +4684,10 @@ const I18N_EXACT = {
   '反重力 (Antigravity 自动领单)': 'Antigravity (Auto-Claim)',
   '桌面端手动领单': 'Desktop Manual Claim',
   '复制领单指令': 'Copy Claim Prompt',
+  '最新创建': 'Newest First',
+  '最早创建': 'Oldest First',
+  '严重度优先 (P0→P3)': 'Severity (P0→P3)',
+  '待处理优先': 'Open First',
   '最新优先': 'Newest First',
   '最早优先': 'Oldest First',
   '仅看有录屏': 'Has Video Only',
@@ -5671,6 +5809,34 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/bugs/cancel-dispatch":
             ok, msg = cancel_bug_dispatch(body.get("id", ""))
             self._json({"ok": ok, "message": msg}, 200 if ok else 400)
+        elif self.path == "/api/bugs/batch-dispatch":
+            ids = body.get("ids") or []
+            if not isinstance(ids, list) or not ids:
+                self._json({"ok": False, "message": "未选择任何工单"}, 400)
+                return
+            vcfg = {
+                "model": body.get("model", os.environ.get("QA_MODEL", "gpt-4o-mini")),
+                "username": body.get("username", ""),
+                "password": body.get("password", ""),
+                "exe": body.get("exe", ""),
+                "width": body.get("width", 0),
+                "height": body.get("height", 0),
+                "timescale": body.get("timescale", 0),
+            }
+            use_fixer = body.get("fixer", LIVE_FIXER_CFG["fixer"])
+            use_repo = body.get("repo_dir", LIVE_FIXER_CFG["repo_dir"])
+            ok_ids, fail_msgs = [], []
+            for raw_id in ids:
+                bid = str(raw_id or "").strip()
+                if not bid:
+                    continue
+                ok, msg = dispatch_bug_to_fixer(bid, use_fixer, use_repo, verify_cfg=vcfg)
+                if ok:
+                    ok_ids.append(bid)
+                else:
+                    fail_msgs.append(f"{bid}: {msg}")
+            summary = f"批量派发完成：成功 {len(ok_ids)} 条" + (f"，失败 {len(fail_msgs)} 条（{'; '.join(fail_msgs[:3])}）" if fail_msgs else "")
+            self._json({"ok": len(ok_ids) > 0, "dispatched": ok_ids, "failed": fail_msgs, "message": summary})
         elif self.path in ("/api/bugs/dispatch", "/api/bugs/auto-dispatch"):
             vcfg = {
                 "model": body.get("model", os.environ.get("QA_MODEL", "gpt-4o-mini")),
