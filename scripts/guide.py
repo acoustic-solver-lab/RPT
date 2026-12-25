@@ -155,7 +155,19 @@ COACH_INIT_JS = r"""
         background: #fef2f2; border: 1px solid #fca5a5;
       }
       #__rpt_coach_bar .rc-bug-box.open { display: block; }
-      #__rpt_coach_bar input, #__rpt_coach_bar textarea {
+      #__rpt_coach_bar .rc-toc {
+        display: none; margin-top: 8px; max-height: 210px; overflow-y: auto;
+        background: rgba(255,255,255,0.96); border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px;
+      }
+      #__rpt_coach_bar .rc-toc.open { display: block; }
+      #__rpt_coach_bar .rc-toc-item {
+        display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+        border: none; background: transparent; padding: 5px 8px; border-radius: 5px;
+        font-size: 11.5px; color: #334155; cursor: pointer;
+      }
+      #__rpt_coach_bar .rc-toc-item:hover { background: #eff6ff; color: #1d4ed8; }
+      #__rpt_coach_bar .rc-toc-item.cur { background: #dbeafe; color: #1d4ed8; font-weight: 700; }
+      #__rpt_coach_bar input, #__rpt_coach_bar textarea, #__rpt_coach_bar select {
         width: 100%; border-radius: 6px; border: 1px solid #cbd5e1;
         background: #ffffff; color: #0f172a; padding: 6px 8px;
         font-size: 12.5px; margin-bottom: 6px; user-select: text;
@@ -215,7 +227,7 @@ COACH_INIT_JS = r"""
         <div class="rc-arrow" id="__rpt_c_arrow"></div>
         <div class="rc-head" id="__rpt_coach_drag">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-            <span class="rc-badge" id="__rpt_c_step">RPT 人工测试向导</span>
+            <span class="rc-badge" id="__rpt_c_step" style="cursor:pointer;" title="点击展开步骤目录，一键跳步">RPT 人工测试向导 ▾</span>
             <span style="font-size:12px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="__rpt_c_status"></span>
           </div>
           <div style="display:flex;gap:5px;flex-shrink:0;">
@@ -223,6 +235,7 @@ COACH_INIT_JS = r"""
             <button id="__rpt_c_toggle" style="padding:2px 8px;font-size:11.5px;">折叠</button>
           </div>
         </div>
+        <div class="rc-toc" id="__rpt_c_toc"></div>
         <div class="rc-body">
           <div class="rc-title" id="__rpt_c_title"></div>
           <div class="rc-guide" id="__rpt_c_guide"></div>
@@ -234,7 +247,13 @@ COACH_INIT_JS = r"""
             <button id="__rpt_c_bug" class="rc-bug">🐞 标记异常</button>
           </div>
           <div class="rc-bug-box" id="__rpt_c_bugbox">
-            <div style="font-size:12px;color:#b91c1c;margin-bottom:6px;font-weight:700;">记录当前步骤异常（自动截实拍图 + F12 报错写入 RPT 工单池）</div>
+            <div style="font-size:12px;color:#b91c1c;margin-bottom:6px;font-weight:700;">记录当前步骤异常（自动隐藏向导栏截纯净实拍图 + F12 报错入池）</div>
+            <select id="__rpt_c_buglevel">
+              <option value="P0">P0 阻塞崩溃（无法继续/白屏/500）</option>
+              <option value="P1" selected>P1 功能缺陷（按钮失效/数据错误）</option>
+              <option value="P2">P2 界面交互（遮挡/截断/体验问题）</option>
+              <option value="P3">P3 文案优化（错别字/建议优化）</option>
+            </select>
             <input id="__rpt_c_bugtitle" placeholder="缺陷标题（留空则自动用当前步骤名）" />
             <textarea id="__rpt_c_bugactual" rows="2" placeholder="实际看到的异常现象（如：点击无反应 / 报错 500 / 按钮被遮挡）..."></textarea>
             <div style="display:flex;gap:8px;justify-content:flex-end;">
@@ -265,17 +284,34 @@ COACH_INIT_JS = r"""
       document.getElementById('__rpt_c_bugcancel').onclick = () => {
         document.getElementById('__rpt_c_bugbox').classList.remove('open');
       };
+      document.getElementById('__rpt_c_step').onclick = (e) => {
+        e.stopPropagation();
+        document.getElementById('__rpt_c_toc').classList.toggle('open');
+      };
       document.getElementById('__rpt_c_bugsubmit').onclick = () => {
         const t = document.getElementById('__rpt_c_bugtitle').value.trim();
         const a = document.getElementById('__rpt_c_bugactual').value.trim();
+        const lv = (document.getElementById('__rpt_c_buglevel')?.value || 'P1').trim();
         document.getElementById('__rpt_c_bugbox').classList.remove('open');
         document.getElementById('__rpt_c_bugtitle').value = '';
         document.getElementById('__rpt_c_bugactual').value = '';
-        window.__rptCoachAction('bug', { title: t, actual: a });
+        window.__rptCoachAction('bug', { title: t, actual: a, level: lv });
       };
     }
 
-    document.getElementById('__rpt_c_step').textContent = `RPT 人工测试向导 · 第 ${state.index + 1} / ${state.total} 步`;
+    document.getElementById('__rpt_c_step').textContent = `RPT 人工测试向导 · 第 ${state.index + 1} / ${state.total} 步 ▾`;
+    const tocEl = document.getElementById('__rpt_c_toc');
+    if (tocEl && Array.isArray(state.toc)) {
+      tocEl.innerHTML = state.toc.map((label, i) =>
+        `<button class="rc-toc-item ${i === state.index ? 'cur' : ''}" data-jump="${i}">${i < state.index ? '✓' : (i === state.index ? '▶' : (i + 1) + '.')} ${label}</button>`
+      ).join('');
+      tocEl.querySelectorAll('[data-jump]').forEach(btn => {
+        btn.onclick = () => {
+          tocEl.classList.remove('open');
+          window.__rptCoachAction('jump', { index: Number(btn.getAttribute('data-jump')) });
+        };
+      });
+    }
     document.getElementById('__rpt_c_status').textContent = state.notice || '';
     document.getElementById('__rpt_c_title').textContent = state.title || '';
     document.getElementById('__rpt_c_guide').textContent = state.guide || '';
@@ -430,6 +466,10 @@ COACH_INIT_JS = r"""
 
 
 def _is_delete_step(step: dict) -> bool:
+    action = str(step.get("action") or "").lower()
+    # Only interactive mutating actions (click / press) can actually trigger deletion; wait/check/goto never delete anything
+    if action not in ("click", "press", ""):
+        return False
     txt = " ".join([
         str(step.get("title") or ""),
         str(step.get("guide") or ""),
@@ -438,6 +478,25 @@ def _is_delete_step(step: dict) -> bool:
         json.dumps(step.get("locator") or {}, ensure_ascii=False),
     ])
     return bool(re.search(r"删除|清空|移除|卸载|注销|销毁|delete|remove|destroy|purge|drop", txt, re.IGNORECASE))
+
+
+def _prepare_human_steps(raw_steps: list) -> list:
+    """Filter out purely mechanical machine wait/screenshot steps so humans aren't forced to click Next on empty pauses."""
+    cleaned = []
+    for s in raw_steps:
+        act = str(s.get("action") or "").lower()
+        title = str(s.get("title") or "").strip()
+        if act == "screenshot" and not (s.get("guide") or s.get("instruction")):
+            continue
+        if act == "wait_ms":
+            # Keep meaningful verification checkpoints (e.g. '核查...', '验证...'), drop pure '等待...' machine pauses
+            if re.search(r"核查|验证|检查|确认|巡检|check|verify|assert", title, re.IGNORECASE):
+                cp = dict(s)
+                cp["action"] = "check"
+                cleaned.append(cp)
+            continue
+        cleaned.append(s)
+    return cleaned or list(raw_steps)
 
 
 def _build_guide_text(step: dict) -> tuple[str, str]:
@@ -559,7 +618,7 @@ def _transcode_webm_to_mp4(video_dir: Path):
             pass
 
 
-def _save_bug_ticket(run_id: str, title: str, url: str, expected: str, actual: str, shot_path: str):
+def _save_bug_ticket(run_id: str, title: str, url: str, expected: str, actual: str, shot_path: str, level: str = "P1"):
     BUGS_STORE.parent.mkdir(parents=True, exist_ok=True)
     bugs = []
     if BUGS_STORE.exists():
@@ -568,12 +627,15 @@ def _save_bug_ticket(run_id: str, title: str, url: str, expected: str, actual: s
         except Exception:
             bugs = []
     bug_id = f"BUG-{datetime.now().strftime('%m%d%H%M%S')}-M"
+    lv = str(level or "P1").strip().upper()
+    if lv not in ("P0", "P1", "P2", "P3"):
+        lv = "P1"
     rec = {
         "id": bug_id,
         "run_id": run_id,
         "target_type": "web",
         "title": title,
-        "level": "人工实测异常",
+        "level": lv,
         "url": url,
         "source": "RPT 人工测试向导（Guided Coach）实测标记",
         "expected": expected or "页面操作与展示符合预期",
@@ -592,7 +654,8 @@ def _save_bug_ticket(run_id: str, title: str, url: str, expected: str, actual: s
 
 def run_guide(case_path: Path, headless_test: bool = False):
     data = json.loads(case_path.read_text(encoding="utf-8-sig"))
-    steps = data.get("steps") or []
+    raw_steps = data.get("steps") or []
+    steps = _prepare_human_steps(raw_steps)
     if not steps:
         print("ERROR: 用例中没有可执行步骤", flush=True)
         sys.exit(1)
@@ -679,6 +742,7 @@ def run_guide(case_path: Path, headless_test: bool = False):
                 "expect": step.get("expect") or "",
                 "notice": state["notice"],
                 "autoDisabled": is_del,
+                "toc": [str(s.get("title") or s.get("action") or f"步骤 {i+1}")[:28] for i, s in enumerate(steps)],
             }
             try:
                 page.evaluate("s => window.__rptRenderCoach && window.__rptRenderCoach(s)", ui_state)
@@ -795,6 +859,17 @@ def run_guide(case_path: Path, headless_test: bool = False):
                         return True
                     state["notice"] = "未找到该步输入框，请手动输入后点「下一步」"
                     return False
+                elif act == "upload":
+                    loc = _resolve_locator(page, step)
+                    files = step.get("files") or ([step.get("file")] if step.get("file") else [])
+                    existing = [f for f in files if f and Path(str(f)).exists()]
+                    if loc and loc.count() > 0 and existing:
+                        loc.set_input_files(existing, timeout=8000)
+                        page.wait_for_timeout(600)
+                        state["notice"] = "已替你上传测试文件，自动进入下一步"
+                        return True
+                    state["notice"] = "未找到上传控件或本地测试文件，请手动选择文件上传后点「下一步」"
+                    return False
                 elif act == "press":
                     page.keyboard.press(str(step.get("value") or step.get("key") or "Enter"))
                     state["notice"] = "已替你按键，自动进入下一步"
@@ -849,6 +924,12 @@ def run_guide(case_path: Path, headless_test: bool = False):
                     elif act == "relocate":
                         state["notice"] = "已重新定位红框"
                         sync_ui(relocate=True)
+                    elif act == "jump":
+                        target_i = int(payload.get("index", state["index"]))
+                        if 0 <= target_i < len(steps):
+                            state["index"] = target_i
+                            state["notice"] = f"已跳转到第 {target_i + 1} 步"
+                            sync_ui(relocate=True)
                     elif act == "prev":
                         if state["index"] > 0:
                             state["index"] -= 1
@@ -878,9 +959,16 @@ def run_guide(case_path: Path, headless_test: bool = False):
                         cur = steps[state["index"]]
                         shot_file = out_dir / f"bug_{state['index'] + 1:02d}.png"
                         try:
+                            # Temporarily hide the Coach Bar so the defect screenshot is 100% unobstructed
+                            page.evaluate("() => { const b=document.getElementById('__rpt_coach_bar'); if(b) b.style.visibility='hidden'; }")
                             page.screenshot(path=str(shot_file))
                         except Exception:
                             pass
+                        finally:
+                            try:
+                                page.evaluate("() => { const b=document.getElementById('__rpt_coach_bar'); if(b) b.style.visibility='visible'; }")
+                            except Exception:
+                                pass
                         b_title = payload.get("title") or f"人工实测异常：{cur.get('title') or cur.get('action')}"
                         err_note = ""
                         if http_errors or console_errors:
@@ -893,6 +981,7 @@ def run_guide(case_path: Path, headless_test: bool = False):
                             expected=cur.get("expect") or "",
                             actual=b_actual,
                             shot_path=str(shot_file) if shot_file.exists() else "",
+                            level=payload.get("level") or "P1",
                         )
                         state["results"].append({"step": state["index"] + 1, "title": cur.get("title", ""), "status": "BUG_REPRODUCED", "bug_id": bid})
                         state["notice"] = f"已截图并写入工单池：{bid}"
