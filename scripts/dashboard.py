@@ -671,6 +671,85 @@ def load_bugs():
         return []
 
 
+def normalize_bug_level(raw_level: str, title: str = "") -> str:
+    raw = str(raw_level or "").strip().lower()
+    txt = f"{raw} {str(title or '').lower()}"
+    if re.search(r"\bp0\b|阻塞|崩溃|白屏|死锁|卡死|无法下单|无法结账|权限不足|403|500|blocker|crash", raw) or re.search(r"\bp0\b|阻塞|崩溃", txt):
+        return "P0"
+    if re.search(r"\bp1\b|功能|核心|失效|404|接口|异常|报错|数据|数值|终端|major|broken", raw):
+        return "P1"
+    if re.search(r"\bp2\b|界面|ui|布局|遮挡|截断|裁切|排版|显示|交互|视觉|状态|体验|minor", raw):
+        return "P2"
+    if re.search(r"\bp3\b|文案|建议|优化|拼写|trivial", raw):
+        return "P3"
+    return "P1"
+
+
+def create_bug_ticket(body: dict):
+    """Thread-safe REST ticket creation (POST /api/bugs) with dedup, P0-P3 normalization, and optional base64 screenshot."""
+    title = str(body.get("title") or "").strip()
+    if not title:
+        return False, "缺少必填字段 title", None
+    url = str(body.get("url") or "").strip()
+    level = normalize_bug_level(body.get("level", ""), title)
+    run_id = str(body.get("run_id") or "").strip()
+    shot_path = str(body.get("screenshot") or "").strip()
+    shot_b64 = str(body.get("screenshot_b64") or "").strip()
+    if shot_b64 and not shot_path:
+        try:
+            import base64
+            if "," in shot_b64:
+                shot_b64 = shot_b64.split(",", 1)[1]
+            raw_img = base64.b64decode(shot_b64)
+            target_dir = RUNS_DIR / (run_id or f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-api-bugs")
+            target_dir.mkdir(parents=True, exist_ok=True)
+            img_file = target_dir / f"bug_{datetime.now().strftime('%H%M%S')}.png"
+            img_file.write_bytes(raw_img)
+            shot_path = str(img_file)
+            if not run_id:
+                run_id = target_dir.name
+        except Exception:
+            pass
+
+    with BUGS_LOCK:
+        items = []
+        if BUGS_STORE.exists():
+            try:
+                items = json.loads(BUGS_STORE.read_text(encoding="utf-8-sig"))
+            except Exception:
+                items = []
+        # Deduplicate active ticket with same title & url
+        for existing in items:
+            if (
+                str(existing.get("title") or "").strip() == title
+                and str(existing.get("url") or "").strip() == url
+                and existing.get("status") not in ("FIXED", "DISMISSED")
+            ):
+                return True, f"已存在相同活跃工单（自动去重）：{existing.get('id')}", existing
+        bug_id = str(body.get("id") or "").strip() or f"BUG-{datetime.now().strftime('%m%d%H%M%S')}-{len(items) + 1}"
+        rec = {
+            "id": bug_id,
+            "run_id": run_id,
+            "target_type": str(body.get("target_type") or "web").strip() or "web",
+            "title": title,
+            "level": level,
+            "url": url,
+            "source": str(body.get("source") or "RPT REST API (/api/bugs)").strip(),
+            "expected": str(body.get("expected") or "功能与页面表现符合预期").strip(),
+            "actual": str(body.get("actual") or title).strip(),
+            "fix_idea": str(body.get("fix_idea") or "").strip(),
+            "screenshot": shot_path,
+            "status": "OPEN",
+            "round": 0,
+            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "history": [f"通过 POST /api/bugs 自动登记入池（级别 {level}）"],
+        }
+        items.insert(0, rec)
+        BUGS_STORE.parent.mkdir(parents=True, exist_ok=True)
+        BUGS_STORE.write_text(json.dumps(items[:300], ensure_ascii=False, indent=2), encoding="utf-8")
+        return True, f"已登记缺陷工单：{bug_id}", rec
+
+
 def save_bugs(items):
     with BUGS_LOCK:
         BUGS_STORE.parent.mkdir(parents=True, exist_ok=True)
@@ -4905,6 +4984,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": ok, "message": msg})
         elif self.path == "/api/storage/cleanup":
             self._json(cleanup_storage(int(body.get("keep_runs", 8))))
+        elif self.path in ("/api/bugs", "/api/bugs/create"):
+            ok, msg, bug = create_bug_ticket(body)
+            self._json({"ok": ok, "message": msg, "id": (bug or {}).get("id", ""), "bug": bug}, code=200 if ok else 400)
         elif self.path == "/api/bugs/delete":
             ok, msg = delete_bug_by_id(body.get("id", ""))
             self._json({"ok": ok, "message": msg})
