@@ -2868,21 +2868,21 @@ HTML_PAGE = r"""<!doctype html>
                 <input id="bugSearch" class="inp" oninput="BUG_PAGE=1;renderBugs()" style="flex:1;min-width:180px;max-width:300px;padding:4px 9px;" placeholder="搜标题 / 现象 / URL / 批次 / 单号..." />
               </div>
             </div>
-            <div class="filter-bar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:7px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
-              <select id="bugSiteFilter" onchange="BUG_SITE=this.value;BUG_PAGE=1;renderBugs()" style="padding:4px 8px;font-size:12px;max-width:230px;" title="按项目/站点分组筛选">
+            <div class="filter-bar" id="bugFilterBar2" style="justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:7px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+              <select id="bugSiteFilter" onchange="BUG_SITE=this.value;BUG_PAGE=1;renderBugs()" style="height:30px;padding:0 8px;font-size:12px;max-width:220px;" title="按项目/站点分组筛选">
                 <option value="ALL">全部项目 / 站点</option>
               </select>
-              <select id="bugRunFilter" onchange="BUG_RUN=this.value;BUG_PAGE=1;renderBugs()" style="padding:4px 8px;font-size:12px;max-width:260px;" title="按测试批次筛选">
+              <select id="bugRunFilter" onchange="BUG_RUN=this.value;BUG_PAGE=1;renderBugs()" style="height:30px;padding:0 8px;font-size:12px;max-width:380px;" title="按测试批次筛选（显示时间、数量、代表缺陷与单号）">
                 <option value="ALL">全部测试批次</option>
               </select>
-              <select id="bugSort" onchange="BUG_SORT=this.value;BUG_PAGE=1;renderBugs()" style="padding:4px 8px;font-size:12px;" title="排序方式">
+              <select id="bugSort" onchange="BUG_SORT=this.value;BUG_PAGE=1;renderBugs()" style="height:30px;padding:0 8px;font-size:12px;" title="排序方式">
                 <option value="newest">最新优先</option>
                 <option value="oldest">最早优先</option>
               </select>
-              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:2px 4px;">
+              <label style="display:inline-flex;align-items:center;gap:4px;height:30px;font-size:12px;color:#334155;cursor:pointer;user-select:none;padding:0 4px;">
                 <input type="checkbox" id="bugHasVidOnly" onchange="BUG_HAS_VID=this.checked;BUG_PAGE=1;renderBugs()" /> 仅看有录屏
               </label>
-              <button id="bugResetBtn" onclick="resetBugFilters()" style="padding:3px 9px;font-size:12px;margin-left:auto;display:none;">重置筛选</button>
+              <button id="bugResetBtn" onclick="resetBugFilters()" style="height:30px;padding:0 10px;font-size:12px;margin-left:auto;display:none;">重置筛选</button>
             </div>
 
             <div id="bugsList">暂无缺陷工单</div>
@@ -3720,20 +3720,42 @@ function populateBugFilters() {
 
   const runEl = document.getElementById('bugRunFilter');
   if (runEl) {
-    const runMap = {};
+    const runBugs = {};
     const runLatest = {};
     bugs.forEach(b => {
       const mr = getRunForBug(b);
       const rid = (mr && mr.id) || b.run_id || '';
       if (!rid) return;
-      runMap[rid] = (runMap[rid] || 0) + 1;
+      if (!runBugs[rid]) runBugs[rid] = [];
+      runBugs[rid].push(b);
       const t = String(b.created_at || '');
       if (!runLatest[rid] || t > runLatest[rid]) runLatest[rid] = t;
     });
-    const runs = Object.entries(runMap).sort((a, b) => (runLatest[b[0]] || '').localeCompare(runLatest[a[0]] || '') || b[0].localeCompare(a[0]));
+    const fmtRunLabel = (rid, list) => {
+      const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(rid);
+      const ts = m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : (String(runLatest[rid] || '').slice(5, 16) || rid.slice(0, 12));
+      const openCnt = list.filter(x => {
+        const st = String(x.status || 'OPEN').toUpperCase();
+        return st !== 'FIXED' && st !== 'CLOSED';
+      }).length;
+      const first = list[0] || {};
+      const rawTitle = String(first.title || first.actual || '').replace(/\s+/g, ' ').trim();
+      const shortTitle = rawTitle.length > 22 ? rawTitle.slice(0, 22) + '…' : (rawTitle || rid);
+      const firstId = String(first.id || '').trim();
+      if (list.length === 1) {
+        return `${ts} · [1条] ${shortTitle}${firstId ? ' (' + firstId + ')' : ''}`;
+      }
+      const statTxt = openCnt > 0 ? `${list.length}条/${openCnt}待修` : `${list.length}条已闭环`;
+      return `${ts} · [${statTxt}] ${shortTitle} 等 (${firstId || rid.slice(-14)})`;
+    };
+    const runs = Object.entries(runBugs).sort((a, b) => {
+      const ka = /^\d{8}-\d{6}/.test(a[0]) ? a[0].slice(0, 15) : (runLatest[a[0]] || '');
+      const kb = /^\d{8}-\d{6}/.test(b[0]) ? b[0].slice(0, 15) : (runLatest[b[0]] || '');
+      return kb.localeCompare(ka) || b[0].localeCompare(a[0]);
+    });
     runEl.innerHTML = `<option value="ALL">全部测试批次 (${runs.length} 批)</option>` +
-      runs.map(([rid, c]) => `<option value="${escHtml(rid)}">${escHtml(rid)} (${c})</option>`).join('');
-    if (BUG_RUN !== 'ALL' && !runMap[BUG_RUN]) BUG_RUN = 'ALL';
+      runs.map(([rid, list]) => `<option value="${escHtml(rid)}" title="${escHtml(rid)}">${escHtml(fmtRunLabel(rid, list))}</option>`).join('');
+    if (BUG_RUN !== 'ALL' && !runBugs[BUG_RUN]) BUG_RUN = 'ALL';
     runEl.value = BUG_RUN;
   }
 }
