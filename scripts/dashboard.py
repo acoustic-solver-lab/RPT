@@ -2088,7 +2088,10 @@ HTML_PAGE = r"""<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#0f172a" />
 <title>RPT · 视觉实证 QA 控制台</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="shortcut icon" href="/favicon.svg" />
@@ -2451,10 +2454,112 @@ HTML_PAGE = r"""<!doctype html>
   @media (max-width: 1100px) { .tour-stage { grid-template-columns: 1fr; } .tour-stepper { grid-template-columns: repeat(2, 1fr); } }
   .hidden-section { display: none !important; }
 
+  /* Mobile Bottom Tab Bar (hidden on desktop) */
+  nav.mobile-tabbar { display: none; }
+
   @media (max-width: 1100px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .workspace-grid { grid-template-columns: 1fr; }
     aside.sidebar { width: 196px; }
+  }
+
+  @media (max-width: 768px) {
+    html, body { overflow-x: hidden; -webkit-tap-highlight-color: transparent; }
+    aside.sidebar { display: none !important; }
+    .app-shell { display: block; min-height: 100vh; }
+    .main-wrap { width: 100%; min-width: 0; }
+    header.topbar {
+      height: auto;
+      min-height: 52px;
+      padding: 10px 12px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .topbar-left { justify-content: space-between; }
+    .topbar-title { font-size: 16px; }
+    .topbar-sub { display: none; }
+    .topbar-right {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      gap: 6px;
+      padding-bottom: 2px;
+    }
+    .topbar-right button, .topbar-right a { flex-shrink: 0; }
+    .topbar-right button { padding: 6px 10px; font-size: 12px; min-height: 34px; }
+    .content { padding: 12px 12px calc(76px + env(safe-area-inset-bottom, 0px)); max-width: 100%; }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .kpi-card { padding: 11px 12px; }
+    .kpi-val { font-size: 20px; }
+    .kpi-sub { font-size: 10.5px; }
+    .ana-grid, .workspace-grid, .tour-stage, .tour-stepper { grid-template-columns: 1fr !important; gap: 12px; }
+    .card { padding: 12px; border-radius: 10px; margin-bottom: 12px; }
+    .card-hd { flex-wrap: wrap; gap: 8px; }
+    .card-hd h2 { font-size: 14px; }
+    .btns, .filter-bar { flex-wrap: wrap; gap: 6px; }
+    input[type="text"], input[type="search"], select { max-width: 100%; min-width: 0; }
+    button { min-height: 34px; }
+    .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .run-bug-item, .case-row, .run-row { flex-direction: column; align-items: stretch !important; gap: 8px; }
+    .run-bug-item img { width: 100%; height: auto; max-height: 200px; }
+    video { width: 100% !important; max-height: 44vh; border-radius: 8px; }
+    pre.log { font-size: 11px; max-height: 42vh; }
+    .pager { flex-wrap: wrap; gap: 6px; }
+    #exportModal > div, #importModal > div { width: 94vw !important; max-width: 94vw !important; max-height: 88vh; overflow-y: auto; padding: 16px !important; }
+    nav.mobile-tabbar {
+      display: flex;
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 90;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-top: 1px solid rgba(148, 163, 184, 0.22);
+      padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+      justify-content: space-around;
+      align-items: center;
+    }
+    .m-tab {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 4px 2px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+    .m-tab.active { color: #2563eb; background: #fff; border-radius: 8px; }
+    .m-tab svg { width: 18px; height: 18px; }
+    .m-badge {
+      position: absolute;
+      top: 1px;
+      right: 12%;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10px;
+      line-height: 16px;
+      text-align: center;
+      font-weight: 700;
+      display: none;
+    }
+    .m-badge.show { display: inline-block; }
+    .m-badge.blue { background: #3b82f6; }
   }
 </style>
 </head>
@@ -3050,6 +3155,11 @@ function switchView(view) {
     if (el) el.classList.remove('active');
   });
   const map = { analytics: 'navAnalytics', issues: 'navIssues', runs: 'navRuns', cases: 'navCases', guide: 'navGuide' };
+  const mMap = { analytics: 'mNavAnalytics', issues: 'mNavIssues', runs: 'mNavRuns', cases: 'mNavCases', guide: 'mNavGuide' };
+  Object.values(mMap).forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('active'); });
+  const activeM = document.getElementById(mMap[view]);
+  if (activeM) activeM.classList.add('active');
+  if (window.innerWidth <= 768) window.scrollTo({ top: 0, behavior: 'smooth' });
   const titles = CURRENT_LANG === 'en'
     ? { analytics: 'QA Analytics (KPI)', issues: 'Defect Pool', runs: 'Runs & Video', cases: '0-Token Case Library', guide: 'Quick Start' }
     : { analytics: 'QA 效能总览 (KPI)', issues: '缺陷工单池', runs: '录屏与测试批次', cases: '0-Token 回放用例库', guide: '快速开始与使用流程' };
@@ -4815,7 +4925,50 @@ restoreFixerCfg();
 switchView('analytics');
 refreshAll();
 setInterval(pollJob, 1500);
+function _syncMobileBadges() {
+  [['navCntBugs','mCntBugs'], ['navCntRuns','mCntRuns'], ['navCntCases','mCntCases']].forEach(([src, dst]) => {
+    const s = document.getElementById(src), d = document.getElementById(dst);
+    if (!s || !d) return;
+    const n = parseInt(s.textContent || '0', 10) || 0;
+    d.textContent = n > 99 ? '99+' : String(n);
+    d.classList.toggle('show', n > 0);
+  });
+  const en = typeof CURRENT_LANG !== 'undefined' && CURRENT_LANG === 'en';
+  const lbls = en
+    ? { mLblAnalytics: 'KPI', mLblGuide: 'Guide', mLblIssues: 'Bugs', mLblRuns: 'Runs', mLblCases: 'Cases' }
+    : { mLblAnalytics: '总览', mLblGuide: '指南', mLblIssues: '工单', mLblRuns: '录屏', mLblCases: '用例' };
+  Object.entries(lbls).forEach(([id, txt]) => {
+    const el = document.getElementById(id);
+    if (el && el.textContent !== txt) el.textContent = txt;
+  });
+}
+setInterval(_syncMobileBadges, 1000);
 </script>
+<nav class="mobile-tabbar" aria-label="移动端导航">
+  <button class="m-tab active" id="mNavAnalytics" onclick="switchView('analytics')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span id="mLblAnalytics">总览</span>
+  </button>
+  <button class="m-tab" id="mNavGuide" onclick="switchView('guide')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+    <span id="mLblGuide">指南</span>
+  </button>
+  <button class="m-tab" id="mNavIssues" onclick="switchView('issues')">
+    <span class="m-badge" id="mCntBugs">0</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <span id="mLblIssues">工单</span>
+  </button>
+  <button class="m-tab" id="mNavRuns" onclick="switchView('runs')">
+    <span class="m-badge blue" id="mCntRuns">0</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+    <span id="mLblRuns">录屏</span>
+  </button>
+  <button class="m-tab" id="mNavCases" onclick="switchView('cases')">
+    <span class="m-badge blue" id="mCntCases">0</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    <span id="mLblCases">用例</span>
+  </button>
+</nav>
 </body>
 </html>
 """
@@ -5533,14 +5686,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=39899)
     args = ap.parse_args()
     class SinglePortThreadingHTTPServer(ThreadingHTTPServer):
         allow_reuse_address = False
         daemon_threads = True
 
-    server = SinglePortThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"QA_DASHBOARD_READY http://127.0.0.1:{args.port}", flush=True)
+    server = SinglePortThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"QA_DASHBOARD_READY http://{args.host}:{args.port}", flush=True)
     server.serve_forever()
 
 
