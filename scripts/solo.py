@@ -302,7 +302,8 @@ class SoloSession:
         doc = {
             "name": f"Solo 即兴探索：{self.case_name}",
             "base_url": self.base_url,
-            "auth": {"username": self.username, "password": self.password},
+            # Never persist plaintext credentials into cases/*.json; resolve via .env / env vars at runtime
+            "auth": {"username_env": "QA_USER", "password_env": "QA_PASS"},
             "bugs_discovered": self.bugs_found,
             "steps": self.recorded_steps,
         }
@@ -326,32 +327,58 @@ class SoloSession:
             self.browser.close()
             self.pw.stop()
             self.should_stop = True
-            # Auto-transcode WebM -> compact H.264 MP4 (trimming leading blank idle seconds) and remove raw WebM
+            # Fast video finalization:
+            # - Large WebM (>40MB): lossless remux (-c copy) in 2-5s to write Duration & Cues seek table (instant scrubbing, no 20-min re-encode)
+            # - Small WebM (<=40MB): ultrafast H.264 MP4 with +faststart in background
             try:
                 import subprocess, imageio_ffmpeg
                 vid_dir = self.run_dir / "video"
                 webms = list(vid_dir.glob("*.webm"))
                 if webms:
                     src = webms[0]
-                    out = vid_dir / (src.stem + ".mp4")
-                    tmp_out = vid_dir / (src.stem + ".tmp.mp4")
+                    src_mb = src.stat().st_size / (1024 * 1024)
                     trim_ss = 0.0
                     if self._first_active_ts > self._rec_start_ts:
                         trim_ss = max(0.0, self._first_active_ts - self._rec_start_ts - 0.5)
-                    ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y"]
-                    if trim_ss >= 1.5:
-                        ff_cmd.extend(["-ss", f"{trim_ss:.2f}"])
-                    ff_cmd.extend([
-                        "-i", str(src),
-                        "-c:v", "libx264", "-preset", "fast", "-crf", "24",
-                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
-                    ])
-                    r = subprocess.run(ff_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    if r.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 10000:
-                        tmp_out.replace(out)
-                        src.unlink(missing_ok=True)
+                    if src_mb > 40.0:
+                        out = src
+                        tmp_out = vid_dir / (src.stem + ".seekfix.tmp.webm")
+                        ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-err_detect", "ignore_err", "-i", str(src), "-c", "copy", "-an", str(tmp_out)]
+                        remove_src = False
                     else:
-                        tmp_out.unlink(missing_ok=True)
+                        out = vid_dir / (src.stem + ".mp4")
+                        tmp_out = vid_dir / (src.stem + ".tmp.mp4")
+                        ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-err_detect", "ignore_err"]
+                        if trim_ss >= 1.5:
+                            ff_cmd.extend(["-ss", f"{trim_ss:.2f}"])
+                        ff_cmd.extend([
+                            "-i", str(src),
+                            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
+                        ])
+                        remove_src = True
+                    helper_code = (
+                        "import pathlib, subprocess\n"
+                        f"ff_cmd = {ff_cmd!r}\n"
+                        f"src = pathlib.Path({str(src)!r})\n"
+                        f"out = pathlib.Path({str(out)!r})\n"
+                        f"tmp_out = pathlib.Path({str(tmp_out)!r})\n"
+                        f"remove_src = {remove_src!r}\n"
+                        "r = subprocess.run(ff_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                        "if r.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 10000:\n"
+                        "    tmp_out.replace(out)\n"
+                        "    if remove_src and src != out:\n"
+                        "        src.unlink(missing_ok=True)\n"
+                        "else:\n"
+                        "    tmp_out.unlink(missing_ok=True)\n"
+                    )
+                    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True}
+                    if os.name == "nt":
+                        kw["creationflags"] = (
+                            getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                        )
+                    subprocess.Popen([sys.executable, "-c", helper_code], **kw)
             except Exception:
                 pass
             return {
@@ -455,7 +482,14 @@ class SoloSession:
                 loc.blur()
                 self._clear_hl()
                 self.page.wait_for_timeout(500)
-                self.recorded_steps.append({"action": "fill", "title": title, "locator": cmd["locator"], "value": str(cmd["value"]), "expect": thought})
+                raw_val = str(cmd["value"])
+                loc_str = json.dumps(cmd.get("locator", {}), ensure_ascii=False).lower()
+                is_secret = (
+                    (bool(self.password) and raw_val == self.password)
+                    or any(k in (str(title).lower() + " " + loc_str) for k in ("password", "密码", "passwd", "pwd", "secret", "token"))
+                )
+                safe_val = "${QA_PASS}" if is_secret else raw_val
+                self.recorded_steps.append({"action": "fill", "title": title, "locator": cmd["locator"], "value": safe_val, "expect": thought})
 
             elif action == "note_bug":
                 shot = self.run_dir / f"bug_{len(self.bugs_found)+1:02d}.png"
