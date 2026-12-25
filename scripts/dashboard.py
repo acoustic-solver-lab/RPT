@@ -827,6 +827,19 @@ def _ensure_repo_worker(repo_dir: str) -> queue.Queue:
                         _run_fix_task_now(task)
                     except Exception as e:
                         print(f"[repo-worker] error: {e}", flush=True)
+                        try:
+                            bid = task.get("bug_id", "")
+                            if bid:
+                                items_err = load_bugs()
+                                b_err = next((x for x in items_err if x.get("id") == bid), None)
+                                if b_err and str(b_err.get("status", "")).startswith(("QUEUED_", "FIXING_")):
+                                    r_cur = int(b_err.get("round", 1))
+                                    b_err["status"] = "OPEN" if r_cur <= 1 else "STILL_BROKEN"
+                                    b_err["round"] = max(0, r_cur - 1)
+                                    b_err.setdefault("history", []).append(f"派发执行异常已回滚待处理：{e}")
+                                    save_bugs(items_err)
+                        except Exception:
+                            pass
                     finally:
                         q.task_done()
 
@@ -892,7 +905,7 @@ def _run_fix_task_now(task: dict):
             f"- 类型：{bug.get('target_type', 'web')}\n"
             f"- 标题：{bug['title']}\n"
             f"- 执行命令 / 页面地址：{bug.get('cmd') or bug.get('url','')}\n"
-            f"- 关联仓库：{resolved_repo}\n"
+            f"- 关联仓库：{repo_dir}\n"
             f"- 判定依据：{bug.get('source','')}\n"
             f"- 预期效果：{bug.get('expected','')}\n"
             f"- 实际现象：{bug.get('actual','')}\n"
