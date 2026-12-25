@@ -2032,7 +2032,7 @@ HTML_PAGE = r"""<!doctype html>
       <div class="topbar-right">
         <button class="primary" onclick="copyDshDesktopPrompt()">复制 Harness 领单指令</button>
         <button id="storageBtn" onclick="runStorageCleanup()" title="保留所有工单截图与 MP4，自动清理超大 trace.zip、重复 WebM 和冗余过程截图">存储瘦身</button>
-        <a href="/api/bugs/export?fmt=xlsx" download="bugs_report.xlsx"><button>导出 Excel (含图)</button></a>
+        <button onclick="openBugExportModal()" title="可指定某个项目/站点导出 Excel(含图)、CSV 或 JSON 工单">导出工单 (含图)</button>
         <button onclick="refreshAll()">刷新数据</button>
         <button id="langToggleBtn" onclick="toggleLang()" style="font-weight:700;min-width:54px;" title="Switch Chinese / English">EN</button>
       </div>
@@ -2237,12 +2237,7 @@ HTML_PAGE = r"""<!doctype html>
               <h2 class="card-title">缺陷工单</h2>
               <div class="btns">
                 <div class="export-menu">
-                  <button onclick="toggleExportMenu(event)">导出工单 ▾</button>
-                  <div class="export-pop" id="globalExportPop">
-                    <a href="/api/bugs/export?fmt=xlsx" download="bugs_report.xlsx">Excel（内嵌实图）</a>
-                    <a href="/api/bugs/export?fmt=csv" download="bugs_report.csv">CSV（含图链接）</a>
-                    <a href="/api/bugs/export?fmt=json" download="bugs_report.json">JSON 原始数据</a>
-                  </div>
+                  <button onclick="openBugExportModal()">导出工单 ▾</button>
                 </div>
                 <button onclick="document.getElementById('fixerPanel').open = !document.getElementById('fixerPanel').open">派单设置</button>
               </div>
@@ -2356,6 +2351,37 @@ HTML_PAGE = r"""<!doctype html>
   <img id="imgModalEl" class="lightbox-img" src="" alt="evidence" />
 </div>
 
+<div id="bugExportModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:9999;align-items:center;justify-content:center;" onclick="if(event.target===this)closeBugExportModal()">
+  <div style="background:#fff;border-radius:14px;max-width:480px;width:92%;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.28);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="margin:0;font-size:16px;color:#0f172a;">📊 按项目导出缺陷工单</h3>
+      <button onclick="closeBugExportModal()" style="border:none;background:#f1f5f9;border-radius:8px;padding:4px 10px;cursor:pointer;">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+      <div>
+        <label style="display:block;font-size:12px;color:#475569;margin-bottom:4px;font-weight:600;">选择项目 / 站点</label>
+        <select id="exportBugSiteSel" onchange="updateBugExportCount()" style="width:100%;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;"></select>
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;color:#475569;margin-bottom:4px;font-weight:600;">工单状态范围</label>
+        <select id="exportBugStatusSel" onchange="updateBugExportCount()" style="width:100%;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
+          <option value="ALL">全部状态</option>
+          <option value="OPEN">仅待处理 (OPEN)</option>
+          <option value="IN_PROGRESS">仅处理中</option>
+          <option value="FIXED">仅已核销 (FIXED)</option>
+          <option value="STILL_BROKEN">仅已打回 (STILL_BROKEN)</option>
+        </select>
+      </div>
+      <div id="exportBugCountHint" style="padding:7px 10px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:12.5px;font-weight:600;"></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;">
+      <button class="primary" style="padding:7px 14px;font-size:13px;" onclick="triggerBugExport('xlsx')">📊 导出 Excel（内嵌实图）</button>
+      <button style="padding:7px 12px;font-size:13px;" onclick="triggerBugExport('csv')">CSV</button>
+      <button style="padding:7px 12px;font-size:13px;" onclick="triggerBugExport('json')">JSON</button>
+    </div>
+  </div>
+</div>
+
 <div id="exportModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:9999;align-items:center;justify-content:center;" onclick="if(event.target===this)closeExportModal()">
   <div style="background:#fff;border-radius:14px;max-width:520px;width:92%;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,.28);">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -2379,6 +2405,60 @@ HTML_PAGE = r"""<!doctype html>
 </div>
 
 <script>
+function openBugExportModal() {
+  const modal = document.getElementById('bugExportModal');
+  const siteSel = document.getElementById('exportBugSiteSel');
+  const stSel = document.getElementById('exportBugStatusSel');
+  if (!modal || !siteSel) return;
+  const bugs = ALL_BUGS_CACHE || [];
+  const siteMap = {};
+  bugs.forEach(b => {
+    const s = getBugSite(b);
+    siteMap[s] = (siteMap[s] || 0) + 1;
+  });
+  const sites = Object.entries(siteMap).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  siteSel.innerHTML = `<option value="ALL">全部项目 / 站点 (${bugs.length} 条)</option>` +
+    sites.map(([s, c]) => `<option value="${escHtml(s)}">${escHtml(s)} (${c} 条)</option>`).join('');
+  if (typeof BUG_SITE !== 'undefined' && BUG_SITE && BUG_SITE !== 'ALL' && siteMap[BUG_SITE]) {
+    siteSel.value = BUG_SITE;
+  } else {
+    siteSel.value = 'ALL';
+  }
+  if (stSel && typeof BUG_FILTER !== 'undefined' && BUG_FILTER) {
+    stSel.value = BUG_FILTER;
+  }
+  updateBugExportCount();
+  modal.style.display = 'flex';
+}
+function closeBugExportModal() {
+  const modal = document.getElementById('bugExportModal');
+  if (modal) modal.style.display = 'none';
+}
+function updateBugExportCount() {
+  const site = document.getElementById('exportBugSiteSel')?.value || 'ALL';
+  const st = document.getElementById('exportBugStatusSel')?.value || 'ALL';
+  const hint = document.getElementById('exportBugCountHint');
+  const matched = (ALL_BUGS_CACHE || []).filter(b => {
+    if (site !== 'ALL' && getBugSite(b) !== site) return false;
+    const bs = String(b.status || '');
+    if (st === 'IN_PROGRESS') return bs.startsWith('FIXING_') || bs.startsWith('QUEUED_') || bs === 'VERIFYING';
+    if (st !== 'ALL' && bs !== st) return false;
+    return true;
+  });
+  if (hint) {
+    hint.textContent = `当前筛选将导出 ${matched.length} 条工单` + (site !== 'ALL' ? `（项目：${site}）` : '（全部项目）');
+  }
+}
+function triggerBugExport(fmt) {
+  const site = document.getElementById('exportBugSiteSel')?.value || 'ALL';
+  const st = document.getElementById('exportBugStatusSel')?.value || 'ALL';
+  const qs = new URLSearchParams({ fmt: fmt || 'xlsx' });
+  if (site && site !== 'ALL') qs.set('site', site);
+  if (st && st !== 'ALL') qs.set('status', st);
+  window.location.href = '/api/bugs/export?' + qs.toString();
+  closeBugExportModal();
+}
+
 let EXPORT_TARGET_FILE = '';
 function openExportModal(file, name) {
   EXPORT_TARGET_FILE = file;
@@ -2733,14 +2813,37 @@ async function runCase(file, headless) {
   pollJob();
 }
 
+let _guideLaunchBusy = false;
+function showToast(msg) {
+  let t = document.getElementById('rptToast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'rptToast';
+    t.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:99999;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;border-radius:10px;padding:10px 16px;font-size:13px;font-weight:600;box-shadow:0 10px 28px rgba(15,23,42,.32);transition:opacity .2s;';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => { t.style.opacity = '0'; }, 3600);
+}
+
 async function runGuide(file) {
-  const res = await api('/api/guide', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ file })
-  });
-  if (!res.ok) alert(res.message);
-  pollJob();
+  if (_guideLaunchBusy) return;
+  _guideLaunchBusy = true;
+  showToast(CURRENT_LANG === 'en' ? '🚀 Launching standalone Guided QA Coach browser...' : '🚀 正在弹出独立「人工测试向导」浏览器窗口，请切换查看...');
+  try {
+    const res = await api('/api/guide', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ file })
+    });
+    if (!res.ok) alert(res.message);
+    else showToast('✅ ' + (res.message || '已弹出独立人工向导窗口'));
+    pollJob();
+  } finally {
+    setTimeout(() => { _guideLaunchBusy = false; }, 2200);
+  }
 }
 
 async function openTrace(id) {
@@ -4622,19 +4725,56 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             fmt = (qs.get("fmt") or ["csv"])[0].lower()
             run_filter = (qs.get("run") or [""])[0].strip()
+            site_filter = (qs.get("site") or [""])[0].strip()
+            status_filter = (qs.get("status") or [""])[0].strip()
             host = self.headers.get("Host") or "127.0.0.1:39899"
-            items = load_bugs()
+
+            def _bug_site_py(b):
+                if not isinstance(b, dict):
+                    return "未分类项目"
+                if b.get("target_type") == "terminal":
+                    return "终端托管 (Terminal)"
+                raw_u = str(b.get("url") or "").strip()
+                if not raw_u:
+                    return "未分类项目"
+                try:
+                    pu = urllib.parse.urlparse(raw_u if "://" in raw_u else ("http://" + raw_u))
+                    return pu.netloc or "未分类项目"
+                except Exception:
+                    return raw_u[:32] or "未分类项目"
+
+            items = load_all_bugs_merged()
             if run_filter:
                 items = [
                     b for b in items
                     if b.get("run_id") == run_filter or (run_filter in str(b.get("screenshot", "")))
                 ]
-            fname_base = f"bugs_{run_filter}" if run_filter else "bugs_report"
+            if site_filter and site_filter != "ALL":
+                items = [b for b in items if _bug_site_py(b) == site_filter]
+            if status_filter and status_filter != "ALL":
+                if status_filter == "IN_PROGRESS":
+                    items = [
+                        b for b in items
+                        if str(b.get("status") or "").startswith(("FIXING_", "QUEUED_")) or b.get("status") == "VERIFYING"
+                    ]
+                else:
+                    items = [b for b in items if str(b.get("status") or "") == status_filter]
+
+            if run_filter:
+                fname_base = f"bugs_{run_filter}"
+            elif site_filter and site_filter != "ALL":
+                safe_site = re.sub(r"[^a-zA-Z0-9._\-\u4e00-\u9fa5]+", "_", site_filter).strip("_") or "project"
+                fname_base = f"bugs_{safe_site}"
+            else:
+                fname_base = "bugs_report"
+            encoded_base = urllib.parse.quote(fname_base)
+            ascii_base = re.sub(r"[^a-zA-Z0-9._\-]+", "_", fname_base).strip("_") or "bugs_report"
+
             if fmt == "xlsx":
                 raw = _build_bugs_xlsx(items, host)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                self.send_header("Content-Disposition", f'attachment; filename="{fname_base}.xlsx"')
+                self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_base}.xlsx\"; filename*=UTF-8''{encoded_base}.xlsx")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
@@ -4647,7 +4787,7 @@ class Handler(BaseHTTPRequestHandler):
                 raw = json.dumps(export_items, ensure_ascii=False, indent=2).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Disposition", f'attachment; filename="{fname_base}.json"')
+                self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_base}.json\"; filename*=UTF-8''{encoded_base}.json")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
@@ -4666,7 +4806,7 @@ class Handler(BaseHTTPRequestHandler):
                 raw = ("\ufeff" + buf.getvalue()).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/csv; charset=utf-8")
-                self.send_header("Content-Disposition", f'attachment; filename="{fname_base}.csv"')
+                self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_base}.csv\"; filename*=UTF-8''{encoded_base}.csv")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
