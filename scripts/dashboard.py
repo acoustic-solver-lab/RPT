@@ -4723,23 +4723,80 @@ async function refreshStorageBadge() {
 }
 
 async function runStorageCleanup() {
-  if (!confirm('将保留所有缺陷工单截图与 MP4 录屏，自动清理超大 trace.zip、重复 WebM、残留临时文件与未被引用的过程截图。是否立即清理？')) return;
-  const btn = document.getElementById('storageBtn');
-  const prevTxt = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = CURRENT_LANG === 'en' ? 'Cleaning...' : '清理中...'; }
+  let m = document.getElementById('storageModal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'storageModal';
+    m.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(15,23,42,0.55);display:none;align-items:center;justify-content:center;padding:16px;';
+    m.onclick = (e) => { if (e.target === m) m.style.display = 'none'; };
+    m.innerHTML = `
+      <div style="background:#fff;border-radius:14px;width:min(520px,94vw);padding:20px;box-shadow:0 20px 50px rgba(15,23,42,0.28);color:#0f172a;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <strong style="font-size:16px;">💾 存储瘦身与防爆盘管理</strong>
+          <button onclick="document.getElementById('storageModal').style.display='none'" style="padding:3px 9px;">✕</button>
+        </div>
+        <div id="storageBreakdown" style="font-size:13px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px;line-height:1.7;">加载中...</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+          <button class="primary" id="stBtnCompress" onclick="execStorageCleanup('compress')" style="text-align:left;padding:10px 12px;height:auto;">
+            <div><strong>🗜️ 仅压缩历史大视频（全部录屏保留）</strong></div>
+            <div style="font-size:11.5px;opacity:0.9;margin-top:2px;">把未转码 WebM 和 &gt;30MB 的大视频压成 720P 8fps H.264 MP4，不删任何录屏。</div>
+          </button>
+          <button id="stBtnBoth" onclick="execStorageCleanup('both')" style="text-align:left;padding:10px 12px;height:auto;border-color:#f59e0b;background:#fffbeb;color:#92400e;">
+            <div><strong>🧹 深度瘦身：压缩 + 清理旧视频（推荐防爆盘）</strong></div>
+            <div style="font-size:11.5px;opacity:0.9;margin-top:2px;">保留「已收藏 + 最近 15 批 + 关联未闭环工单」的全部视频与所有截图/用例 JSON，仅淘汰更早的已闭环旧视频，并压缩保留的大视频。</div>
+          </button>
+        </div>
+        <div id="storageProgress" style="font-size:12.5px;color:#1d4ed8;min-height:20px;line-height:1.5;"></div>
+      </div>`;
+    document.body.appendChild(m);
+  }
+  m.style.display = 'flex';
+  await _refreshStorageModal();
+}
+
+let _stPollTimer = null;
+async function _refreshStorageModal() {
   try {
-    const res = await api('/api/storage/cleanup', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
-    if (res && res.ok) {
-      const skipMsg = res.skipped_locked ? `（跳过 ${res.skipped_locked} 个正在录制的占用文件）` : '';
-      alert(`已释放 ${res.freed_mb} MB（删除 ${res.removed_files} 个冗余文件${skipMsg}），当前占用 ${res.after.total_mb} MB。`);
-    } else {
-      alert('存储清理返回异常：' + JSON.stringify(res || {}));
+    const s = await api('/api/storage');
+    const bd = document.getElementById('storageBreakdown');
+    if (bd) {
+      bd.innerHTML = `当前总占用：<strong>${s.total_mb} MB</strong>（共 ${s.runs_count} 个批次）<br>` +
+        `• 未转码 WebM 原片：<strong>${s.webm_mb || 0} MB</strong> &nbsp;|&nbsp; MP4 视频：<strong>${s.mp4_mb || 0} MB</strong><br>` +
+        `• 冗余文件（trace/临时/重复）：<strong>${s.reclaimable_mb || 0} MB</strong>`;
     }
+    const cs = s.cleanup_state || {};
+    const pr = document.getElementById('storageProgress');
+    if (pr) {
+      if (cs.running) {
+        pr.textContent = `⏳ 后台压缩中（${cs.done || 0}/${cs.total || 0}）：${cs.current || ''} · 已累计释放 ${cs.freed_mb || 0} MB`;
+        if (!_stPollTimer) _stPollTimer = setInterval(_refreshStorageModal, 2000);
+      } else {
+        if (_stPollTimer) { clearInterval(_stPollTimer); _stPollTimer = null; }
+        if (cs.message) pr.textContent = cs.message;
+      }
+    }
+    refreshStorageBadge();
+  } catch {}
+}
+
+async function execStorageCleanup(mode) {
+  const msg = mode === 'both'
+    ? '将保留所有收藏批次、最近 15 批、关联未闭环工单的视频，以及全部用例 JSON 和工单截图；清理更早的已闭环旧视频，并在后台压缩剩余大视频。是否继续？'
+    : '将保留全部录屏，后台把所有未转码 WebM 与 >30MB 的大视频压成紧凑 MP4。是否继续？';
+  if (!confirm(msg)) return;
+  const pr = document.getElementById('storageProgress');
+  if (pr) pr.textContent = '⏳ 正在启动瘦身任务...';
+  try {
+    const res = await api('/api/storage/cleanup', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ mode, keep_runs: 15 })
+    });
+    if (pr && res) pr.textContent = res.message || `已释放 ${res.freed_mb || 0} MB`;
+    await _refreshStorageModal();
     await refreshAll();
   } catch (e) {
-    alert('存储清理失败：' + (e && e.message ? e.message : e));
-  } finally {
-    if (btn) { btn.disabled = false; if (btn.textContent === '清理中...' || btn.textContent === 'Cleaning...') btn.textContent = prevTxt; }
+    if (pr) pr.textContent = '执行失败：' + (e && e.message ? e.message : e);
   }
 }
 
@@ -5518,10 +5575,14 @@ def _protected_screenshots() -> set[str]:
     return protected
 
 
+_STORAGE_CLEAN_LOCK = threading.Lock()
+_STORAGE_CLEAN_STATE = {"running": False, "done": 0, "total": 0, "freed_mb": 0.0, "compressed": 0, "current": "", "message": ""}
+
+
 def get_storage_stats() -> dict:
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     protected = _protected_screenshots()
-    total_b = trace_b = webm_dup_b = step_png_b = tmp_b = video_b = 0
+    total_b = trace_b = webm_dup_b = step_png_b = tmp_b = video_b = webm_b = mp4_b = 0
     runs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)
     for d in runs:
         vid_dir = d / "video"
@@ -5541,55 +5602,188 @@ def get_storage_stats() -> dict:
                 tmp_b += sz
             elif f.suffix.lower() in (".mp4", ".webm", ".mov"):
                 video_b += sz
-                if f.suffix.lower() == ".webm" and has_mp4:
-                    webm_dup_b += sz
+                if f.suffix.lower() == ".webm":
+                    webm_b += sz
+                    if has_mp4:
+                        webm_dup_b += sz
+                elif f.suffix.lower() == ".mp4":
+                    mp4_b += sz
             elif f.suffix.lower() == ".png" and (name_l.startswith("step_") or name_l == "latest.png") and str(f.resolve()).lower() not in protected:
                 step_png_b += sz
     reclaim_b = trace_b + webm_dup_b + step_png_b + tmp_b
+    with _STORAGE_CLEAN_LOCK:
+        cs = dict(_STORAGE_CLEAN_STATE)
     return {
         "total_mb": round(total_b / 1048576, 1),
         "trace_mb": round(trace_b / 1048576, 1),
         "video_mb": round(video_b / 1048576, 1),
+        "webm_mb": round(webm_b / 1048576, 1),
+        "mp4_mb": round(mp4_b / 1048576, 1),
         "reclaimable_mb": round(reclaim_b / 1048576, 1),
         "runs_count": len(runs),
+        "cleanup_state": cs,
     }
 
 
-def cleanup_storage(keep_runs: int = 8) -> dict:
+def _protected_video_runs(runs: list[Path], keep_runs: int) -> set[str]:
+    """Return run directory names whose videos must be kept: favorites + newest keep_runs + runs linked to unclosed bugs."""
+    keep: set[str] = set()
+    for d in runs[:max(1, keep_runs)]:
+        keep.add(d.name)
+    for fid in load_run_favorites():
+        keep.add(str(fid))
+    for b in load_all_bugs_merged():
+        st = str(b.get("status") or "OPEN").upper()
+        if st in ("FIXED", "CLOSED", "DISMISSED"):
+            continue
+        rid = str(b.get("run_id") or "").strip()
+        if rid:
+            keep.add(rid)
+        shot = str(b.get("screenshot") or "")
+        for d in runs:
+            if d.name in shot:
+                keep.add(d.name)
+    return keep
+
+
+def _start_video_compress_worker(initial_freed_b: int = 0, mp4_threshold_mb: float = 30.0):
+    with _STORAGE_CLEAN_LOCK:
+        if _STORAGE_CLEAN_STATE["running"]:
+            return False
+        _STORAGE_CLEAN_STATE.update({
+            "running": True,
+            "done": 0,
+            "total": 0,
+            "freed_mb": round(initial_freed_b / 1048576, 1),
+            "compressed": 0,
+            "current": "扫描待压缩视频...",
+            "message": "",
+        })
+
+    def _worker():
+        import imageio_ffmpeg
+        ff = imageio_ffmpeg.get_ffmpeg_exe()
+        freed_b = initial_freed_b
+        compressed = 0
+        skipped = 0
+        targets: list[tuple[Path, str]] = []
+        now_ts = time.time()
+        for d in sorted([x for x in RUNS_DIR.iterdir() if x.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True):
+            vd = d / "video"
+            if not vd.exists():
+                continue
+            for f in vd.glob("*"):
+                if not f.is_file() or ".tmp." in f.name.lower():
+                    continue
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue
+                # Skip very recently modified files (< 15s) that may be actively recording
+                if now_ts - st.st_mtime < 15:
+                    skipped += 1
+                    continue
+                ext = f.suffix.lower()
+                if ext == ".webm" and st.st_size >= 4096:
+                    targets.append((f, "webm"))
+                elif ext == ".mp4" and st.st_size >= int(mp4_threshold_mb * 1048576):
+                    targets.append((f, "mp4"))
+
+        with _STORAGE_CLEAN_LOCK:
+            _STORAGE_CLEAN_STATE["total"] = len(targets)
+
+        for idx, (src, kind) in enumerate(targets, 1):
+            with _STORAGE_CLEAN_LOCK:
+                _STORAGE_CLEAN_STATE["current"] = f"{src.parent.parent.name}/{src.name}"
+                _STORAGE_CLEAN_STATE["done"] = idx - 1
+            try:
+                old_sz = src.stat().st_size
+                out = src.with_suffix(".mp4")
+                tmp_out = src.parent / (src.stem + ".compact.tmp.mp4")
+                cmd = [
+                    ff, "-y", "-err_detect", "ignore_err", "-i", str(src),
+                    "-vf", "scale='min(1280,iw)':-2", "-r", "8",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
+                ]
+                r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+                if r.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 4096:
+                    new_sz = tmp_out.stat().st_size
+                    if kind == "webm" or new_sz < old_sz * 0.85:
+                        tmp_out.replace(out)
+                        if kind == "webm" and src != out:
+                            try:
+                                src.unlink()
+                            except OSError:
+                                skipped += 1
+                        freed_b += max(0, old_sz - new_sz)
+                        compressed += 1
+                    else:
+                        tmp_out.unlink(missing_ok=True)
+                else:
+                    tmp_out.unlink(missing_ok=True)
+                    skipped += 1
+            except Exception:
+                skipped += 1
+            with _STORAGE_CLEAN_LOCK:
+                _STORAGE_CLEAN_STATE["done"] = idx
+                _STORAGE_CLEAN_STATE["compressed"] = compressed
+                _STORAGE_CLEAN_STATE["freed_mb"] = round(freed_b / 1048576, 1)
+
+        _RUNS_CACHE["data"] = None
+        after_mb = get_storage_stats()["total_mb"]
+        msg = f"✅ 压缩完成：共压缩 {compressed} 个大视频，累计释放 {round(freed_b / 1048576, 1)} MB，当前总占用 {after_mb} MB" + (f"（跳过 {skipped} 个占用/不可压文件）" if skipped else "")
+        with _STORAGE_CLEAN_LOCK:
+            _STORAGE_CLEAN_STATE.update({"running": False, "current": "", "message": msg})
+
+    threading.Thread(target=_worker, daemon=True, name="storage-compress").start()
+    return True
+
+
+def cleanup_storage(keep_runs: int = 15, mode: str = "both") -> dict:
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     protected = _protected_screenshots()
     freed = 0
     removed_files = 0
     skipped_locked = 0
+    pruned_videos = 0
 
-    def _safe_unlink(fp: Path):
+    def _safe_unlink(fp: Path) -> bool:
         nonlocal freed, removed_files, skipped_locked
         try:
             sz = fp.stat().st_size
             fp.unlink()
             freed += sz
             removed_files += 1
+            return True
         except FileNotFoundError:
-            pass
+            return False
         except OSError:
             skipped_locked += 1
+            return False
 
     runs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)
-    for idx, d in enumerate(runs):
+    keep_video_set = _protected_video_runs(runs, keep_runs) if mode in ("prune", "both") else set(d.name for d in runs)
+
+    for d in runs:
         vid_dir = d / "video"
         has_mp4 = bool([x for x in vid_dir.glob("*.mp4") if ".tmp." not in x.name.lower() and x.is_file() and x.stat().st_size >= 4096]) if vid_dir.exists() else False
-        # 1. Remove bloated trace.zip (100-500 MB each)
+        # 1. Remove bloated trace.zip
         tr = d / "trace.zip"
         if tr.is_file():
             _safe_unlink(tr)
-        # 2. Remove broken .tmp.* files and redundant .webm if valid .mp4 already exists
+        # 2. Remove broken .tmp.* files, redundant .webm when valid .mp4 exists, and old closed-run videos when pruning
         if vid_dir.exists():
+            prune_this_run = (mode in ("prune", "both")) and (d.name not in keep_video_set)
             for f in list(vid_dir.glob("*")):
                 if not f.is_file():
                     continue
                 nl = f.name.lower()
                 if ".tmp." in nl:
                     _safe_unlink(f)
+                elif prune_this_run and f.suffix.lower() in (".webm", ".mp4", ".mov"):
+                    if _safe_unlink(f):
+                        pruned_videos += 1
                 elif has_mp4 and f.suffix.lower() == ".webm":
                     _safe_unlink(f)
         # 3. Remove routine step_*.png & latest.png not referenced by any bug ticket
@@ -5597,12 +5791,25 @@ def cleanup_storage(keep_runs: int = 8) -> dict:
             nl = png.name.lower()
             if (nl.startswith("step_") or nl == "latest.png") and str(png.resolve()).lower() not in protected:
                 _safe_unlink(png)
+
+    _RUNS_CACHE["data"] = None
+    compress_started = False
+    if mode in ("compress", "both"):
+        compress_started = _start_video_compress_worker(initial_freed_b=freed)
+
     stats = get_storage_stats()
+    msg = f"即时清理释放 {round(freed / 1048576, 1)} MB（淘汰旧视频 {pruned_videos} 个，清理冗余文件 {removed_files} 个）"
+    if compress_started:
+        msg += "；后台已启动大视频压缩，请稍候查看实时进度。"
     return {
         "ok": True,
+        "mode": mode,
         "freed_mb": round(freed / 1048576, 1),
         "removed_files": removed_files,
+        "pruned_videos": pruned_videos,
         "skipped_locked": skipped_locked,
+        "compress_started": compress_started,
+        "message": msg,
         "after": stats,
     }
 
@@ -5962,7 +6169,7 @@ class Handler(BaseHTTPRequestHandler):
             ok, msg = start_term_replay(body.get("file", ""))
             self._json({"ok": ok, "message": msg})
         elif self.path == "/api/storage/cleanup":
-            self._json(cleanup_storage(int(body.get("keep_runs", 8))))
+            self._json(cleanup_storage(int(body.get("keep_runs", 15)), str(body.get("mode") or "both")))
         elif self.path in ("/api/bugs", "/api/bugs/create"):
             ok, msg, bug = create_bug_ticket(body)
             self._json({"ok": ok, "message": msg, "id": (bug or {}).get("id", ""), "bug": bug}, code=200 if ok else 400)
