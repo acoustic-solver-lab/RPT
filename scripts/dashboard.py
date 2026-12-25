@@ -4490,7 +4490,8 @@ def _build_bugs_xlsx(items: list, host: str) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "缺陷工单"
-    headers = ["编号", "测试批次", "状态", "级别", "标题", "入口/场景", "预期效果", "实际现象", "改进建议", "截图链接", "实拍截图", "创建时间"]
+    # No local http://127.0.0.1 image URL column — embed crisp high-res PNGs directly so the workbook is 100% self-contained
+    headers = ["编号", "测试批次", "状态", "级别", "标题", "入口/场景", "预期效果", "实际现象", "改进建议", "缺陷原图", "验收实拍图", "创建时间"]
     ws.append(headers)
     header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
     header_font = Font(color="FFFFFF", bold=True)
@@ -4499,53 +4500,68 @@ def _build_bugs_xlsx(items: list, host: str) -> bytes:
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal="center", vertical="center")
-    ws.row_dimensions[1].height = 24
+    ws.row_dimensions[1].height = 26
 
-    widths = [20, 34, 10, 14, 34, 42, 32, 36, 32, 42, 44, 18]
+    widths = [20, 32, 12, 10, 34, 40, 30, 36, 30, 62, 62, 19]
     for i, w in enumerate(widths, 1):
         col_letter = ws.cell(row=1, column=i).column_letter
         ws.column_dimensions[col_letter].width = w
 
     tmp_imgs = []
+
+    def _embed_hd_image(img_path_str: str, anchor_cell: str) -> int:
+        if not img_path_str:
+            return 0
+        p = Path(img_path_str)
+        if not p.is_file():
+            return 0
+        try:
+            im = PILImage.open(p).convert("RGB")
+            # Keep crisp high resolution (up to 1600px wide) so zooming in Excel stays razor sharp
+            if im.width > 1600:
+                nh = int(im.height * 1600 / im.width)
+                im = im.resize((1600, nh), PILImage.Resampling.LANCZOS)
+            bio = io.BytesIO()
+            im.save(bio, format="PNG", optimize=True)
+            bio.seek(0)
+            tmp_imgs.append(bio)
+            xl_img = XLImage(bio)
+            # Display cleanly inside the cell (~420px wide) while preserving full 1600px backing pixels
+            disp_w = 420
+            disp_h = max(120, int(im.height * disp_w / max(1, im.width)))
+            if disp_h > 260:
+                disp_h = 260
+                disp_w = int(im.width * disp_h / max(1, im.height))
+            xl_img.width = disp_w
+            xl_img.height = disp_h
+            ws.add_image(xl_img, anchor_cell)
+            return disp_h
+        except Exception:
+            return 0
+
     for row_idx, b in enumerate(items, start=2):
-        shot_raw = b.get("screenshot", "")
-        shot_url = _screenshot_to_http_url(shot_raw, host)
+        shot_raw = str(b.get("screenshot") or "").strip()
+        vshot_raw = str(b.get("verify_screenshot") or "").strip()
         ws.append([
             b.get("id", ""),
             b.get("run_id", ""),
             b.get("status", ""),
-            b.get("level", ""),
+            normalize_bug_level(b.get("level", ""), b.get("title", "")),
             b.get("title", ""),
             b.get("url", ""),
             b.get("expected", ""),
             b.get("actual", ""),
             b.get("fix_idea", ""),
-            shot_url,
+            "",
             "",
             b.get("created_at", ""),
         ])
         for c in range(1, len(headers) + 1):
             ws.cell(row=row_idx, column=c).alignment = Alignment(wrap_text=True, vertical="top")
-        if shot_url:
-            link_cell = ws.cell(row=row_idx, column=10)
-            link_cell.hyperlink = shot_url
-            link_cell.font = Font(color="2563EB", underline="single")
-        shot_path = Path(shot_raw) if shot_raw else None
-        if shot_path and shot_path.is_file():
-            try:
-                im = PILImage.open(shot_path)
-                im.thumbnail((300, 190))
-                bio = io.BytesIO()
-                im.save(bio, format="PNG")
-                bio.seek(0)
-                tmp_imgs.append(bio)
-                xl_img = XLImage(bio)
-                ws.add_image(xl_img, f"K{row_idx}")
-                ws.row_dimensions[row_idx].height = max(145, int(im.height * 0.78) + 8)
-            except Exception:
-                ws.row_dimensions[row_idx].height = 48
-        else:
-            ws.row_dimensions[row_idx].height = 48
+        h1 = _embed_hd_image(shot_raw, f"J{row_idx}")
+        h2 = _embed_hd_image(vshot_raw, f"K{row_idx}")
+        max_h = max(h1, h2)
+        ws.row_dimensions[row_idx].height = max(185, int(max_h * 0.78) + 12) if max_h > 0 else 48
 
     out_buf = io.BytesIO()
     wb.save(out_buf)
