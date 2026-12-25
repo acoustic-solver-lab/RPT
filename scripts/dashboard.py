@@ -1005,6 +1005,151 @@ def _run_fix_task_now(task: dict):
         )
 
 
+def dispatch_bugs_batch(ids: list[str], fixer: str, repo_dir: str, verify_cfg: dict | None = None):
+    """Merge multiple selected tickets into 1 coordinated fixing session per repo (prevents spawning N separate conversations)."""
+    clean_ids = [str(x or "").strip() for x in ids if str(x or "").strip()]
+    if not clean_ids:
+        return False, [], ["未选择任何工单"], "未选择任何工单"
+    if len(clean_ids) == 1:
+        ok, msg = dispatch_bug_to_fixer(clean_ids[0], fixer, repo_dir, verify_cfg=verify_cfg)
+        return ok, ([clean_ids[0]] if ok else []), ([] if ok else [msg]), msg
+
+    items = load_bugs()
+    by_repo: dict[str, list[dict]] = {}
+    fail_msgs: list[str] = []
+    for bid in clean_ids:
+        bug = next((b for b in items if b.get("id") == bid), None)
+        if not bug:
+            fail_msgs.append(f"{bid}: 未找到缺陷")
+            continue
+        cur_st = str(bug.get("status") or "")
+        if cur_st.startswith("FIXING_") or cur_st.startswith("QUEUED_"):
+            fail_msgs.append(f"{bid}: 已在处理中 ({cur_st})")
+            continue
+        resolved = resolve_repo_dir(bug.get("url", ""), repo_dir)
+        by_repo.setdefault(resolved, []).append(bug)
+
+    if not by_repo:
+        return False, [], fail_msgs, f"批量派发未执行：{'; '.join(fail_msgs[:3])}"
+
+    ok_ids: list[str] = []
+    session_notes: list[str] = []
+
+    for r_dir, group in by_repo.items():
+        # Prepare all tickets in this repo group
+        ticket_blocks = []
+        for idx, bug in enumerate(group, 1):
+            bid = bug["id"]
+            bug["round"] = int(bug.get("round", 0)) + 1
+            bug["fixer"] = fixer
+            bug["repo_dir"] = r_dir
+            if verify_cfg:
+                bug["verify_cfg"] = verify_cfg
+            rnd = bug["round"]
+            cb_cmd = (
+                f"Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:39899/api/bugs/notify-fixed' "
+                f"-ContentType 'application/json; charset=utf-8' "
+                f"-Body (@{{id='{bid}'; summary='已完成修复并部署'}} | ConvertTo-Json)"
+            )
+            ticket_blocks.append(
+                f"### [{idx}/{len(group)}] {bid}（第 {rnd} 轮）\n"
+                f"- 标题：{bug.get('title', '')}\n"
+                f"- 页面/命令：{bug.get('cmd') or bug.get('url', '')}\n"
+                f"- 预期：{bug.get('expected', '')}\n"
+                f"- 实际现象：{bug.get('actual', '')}\n"
+                + (f"- 建议：{bug.get('fix_idea', '')}\n" if bug.get("fix_idea") else "")
+                + (f"- 实拍截图：{bug.get('screenshot', '')}\n" if bug.get("screenshot") else "")
+                + f"- 修完单条后立即回调：`{cb_cmd}`\n"
+            )
+
+        batch_prompt = (
+            f"请你作为修复工程师，在同一个会话中统筹修复下面 {len(group)} 条同仓库 RPT 缺陷工单"
+            f"（关联仓库：{r_dir}）。\n"
+            f"要求：\n"
+            f"1. 统一在当前仓库排查、修复、构建并部署，避免多会话并发改代码冲突。\n"
+            f"2. 每修完并验证好一条工单，立即执行该条下方的 `/api/bugs/notify-fixed` 回调通知看板进入独立盲测。\n\n"
+            + "\n".join(ticket_blocks)
+        )
+
+        if fixer in ("antigravity", "antigravity-auto"):
+            ls_addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
+            csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+            proj_id = os.environ.get("ANTIGRAVITY_PROJECT_ID", "").strip()
+            if not ls_addr or not csrf:
+                for bug in group:
+                    bug["status"] = "OPEN" if bug["round"] <= 1 else "STILL_BROKEN"
+                    bug["round"] = max(0, bug["round"] - 1)
+                    bug.setdefault("history", []).append("未检测到 ANTIGRAVITY_LS_ADDRESS，已放回待领单队列")
+                fail_msgs.append(f"{r_dir}: 未检测到 ANTIGRAVITY_LS_ADDRESS")
+                continue
+            first_t = str(group[0].get("title") or "")[:20]
+            payload = {
+                "title": f"QA批量修复 {len(group)}条: {first_t}",
+                "tags": ["emergent-qa", "batch-fix"],
+                "prompt": [{"text": batch_prompt}],
+            }
+            if proj_id:
+                payload["projectId"] = proj_id
+            try:
+                req = urllib.request.Request(
+                    f"http://{ls_addr}/product.v1.ConversationService/CreateConversation",
+                    data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Connect-Protocol-Version": "1",
+                        "x-antigravity-csrf-token": csrf,
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    resp = json.loads(r.read().decode("utf-8", errors="replace"))
+                cid = (resp.get("conversation") or {}).get("id", "")
+                for bug in group:
+                    bug["status"] = f"FIXING_R{bug['round']}"
+                    bug["conversation_id"] = cid
+                    bug.setdefault("history", []).append(f"已合并入批量修复会话 ({cid or 'ok'}，共 {len(group)} 条)")
+                    ok_ids.append(bug["id"])
+                session_notes.append(f"1 个反重力会话承接 {len(group)} 条")
+            except Exception as ex:
+                for bug in group:
+                    bug["status"] = "OPEN" if bug["round"] <= 1 else "STILL_BROKEN"
+                    bug["round"] = max(0, bug["round"] - 1)
+                fail_msgs.append(f"创建批量会话失败: {ex}")
+        elif fixer == "desktop":
+            for bug in group:
+                bug["status"] = "OPEN" if bug["round"] <= 1 else "STILL_BROKEN"
+                bug["round"] = max(0, bug["round"] - 1)
+                bug.setdefault("history", []).append(f"已批量加入待领单队列（共 {len(group)} 条）")
+                ok_ids.append(bug["id"])
+            session_notes.append(f"已放入待领单队列 {len(group)} 条")
+        else:
+            # CLI fixers (claude / codex / dsh): run 1 single merged CLI job for the whole repo group
+            for bug in group:
+                bug["status"] = f"FIXING_R{bug['round']}"
+                bug.setdefault("history", []).append(f"已合并入 {fixer} 批量修复任务（共 {len(group)} 条）")
+                ok_ids.append(bug["id"])
+            env = dict(os.environ)
+            env["PYTHONUTF8"] = "1"
+            env["PYTHONIOENCODING"] = "utf-8"
+            if env.get("QA_API_KEY") and not env.get("OPENAI_API_KEY"):
+                env["OPENAI_API_KEY"] = env["QA_API_KEY"]
+            if fixer == "claude":
+                cmd = ["claude.cmd" if os.name == "nt" else "claude", "-p"]
+            elif fixer == "codex":
+                cmd = ["codex.cmd" if os.name == "nt" else "codex", "exec", "-"]
+            else:
+                cmd = ["dsh.cmd" if os.name == "nt" else "dsh", "--profile", "headless", "--approval-policy", "never", "-"]
+            _spawn_job(f"AI批量修复[{fixer}] {len(group)}条", cmd, kind="cli", cwd=r_dir, env=env, stdin_text=batch_prompt)
+            session_notes.append(f"1 个 {fixer} 任务承接 {len(group)} 条")
+
+    save_bugs(items)
+    summary = (
+        f"批量派发完成：已合并派发 {len(ok_ids)} 条（{'；'.join(session_notes)}）"
+        + (f"，跳过/失败 {len(fail_msgs)} 条（{'; '.join(fail_msgs[:3])}）" if fail_msgs else "")
+    )
+    return len(ok_ids) > 0, ok_ids, fail_msgs, summary
+
+
 def dispatch_bug_to_fixer(bug_id: str, fixer: str, repo_dir: str, extra_feedback: str = "", verify_cfg: dict | None = None):
     items = load_bugs()
     bug = next((b for b in items if b.get("id") == bug_id), None)
@@ -5838,18 +5983,8 @@ class Handler(BaseHTTPRequestHandler):
             }
             use_fixer = body.get("fixer", LIVE_FIXER_CFG["fixer"])
             use_repo = body.get("repo_dir", LIVE_FIXER_CFG["repo_dir"])
-            ok_ids, fail_msgs = [], []
-            for raw_id in ids:
-                bid = str(raw_id or "").strip()
-                if not bid:
-                    continue
-                ok, msg = dispatch_bug_to_fixer(bid, use_fixer, use_repo, verify_cfg=vcfg)
-                if ok:
-                    ok_ids.append(bid)
-                else:
-                    fail_msgs.append(f"{bid}: {msg}")
-            summary = f"批量派发完成：成功 {len(ok_ids)} 条" + (f"，失败 {len(fail_msgs)} 条（{'; '.join(fail_msgs[:3])}）" if fail_msgs else "")
-            self._json({"ok": len(ok_ids) > 0, "dispatched": ok_ids, "failed": fail_msgs, "message": summary})
+            ok, ok_ids, fail_msgs, summary = dispatch_bugs_batch(ids, use_fixer, use_repo, verify_cfg=vcfg)
+            self._json({"ok": ok, "dispatched": ok_ids, "failed": fail_msgs, "message": summary})
         elif self.path in ("/api/bugs/dispatch", "/api/bugs/auto-dispatch"):
             vcfg = {
                 "model": body.get("model", os.environ.get("QA_MODEL", "gpt-4o-mini")),
