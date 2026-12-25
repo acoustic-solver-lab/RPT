@@ -1526,6 +1526,418 @@ if __name__ == "__main__":
 '''
 
 
+def _find_case_screenshots(case_path: Path, case_data: dict) -> list[Path]:
+    """Find the most relevant run directory screenshots for a given case so exported manuals include real visuals."""
+    stem = case_path.stem.lower()
+    # Extract core slug (e.g. 'solo-orangehrm-57-benchmark-20261224-121742' -> 'orangehrm-57-benchmark')
+    slug = re.sub(r"^solo-", "", stem)
+    slug = re.sub(r"-\d{8}-\d{6}$", "", slug).strip("-")
+    matched_dir = None
+    if RUNS_DIR.exists():
+        dirs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir()], key=lambda x: x.stat().st_mtime, reverse=True)
+        for d in dirs:
+            dn = d.name.lower()
+            if slug and slug in dn:
+                pngs = sorted([f for f in d.glob("*.png") if f.name.lower() != "latest.png" and f.stat().st_size > 2048])
+                if pngs:
+                    matched_dir = d
+                    break
+    if matched_dir is None:
+        return []
+    pngs = sorted([f for f in matched_dir.glob("*.png") if f.name.lower() != "latest.png" and f.stat().st_size > 2048])
+    return pngs
+
+
+def _manual_step_info(step: dict) -> tuple[str, str, str, bool]:
+    """Return (title, plain_instruction, expect, is_delete) for an operation manual step."""
+    act = str(step.get("action") or "check").lower()
+    title = str(step.get("title") or act).strip()
+    url = str(step.get("url") or "").strip()
+    raw_val = str(step.get("value") or "")
+    val = "（测试账号密码）" if raw_val in ("${QA_PASS}", "${RPT_LOGIN_PASS}") else raw_val
+    loc = step.get("locator") or {}
+    friendly = str(
+        loc.get("text") or loc.get("name") or loc.get("label") or loc.get("placeholder") or title or loc.get("css") or "目标区域"
+    ).strip()
+    custom = (step.get("guide") or step.get("instruction") or "").strip()
+    if custom:
+        instr = custom
+    elif act == "goto":
+        instr = f"在浏览器中打开页面：{url}，确认页面正常加载且无白屏或报错。"
+    elif act == "ensure_login":
+        instr = "使用测试账号登录系统（若已处于登录状态可直接跳过本步）。"
+    elif act == "click":
+        instr = f"在页面中找到并点击「{friendly}」。"
+    elif act == "fill":
+        instr = f"在「{friendly}」输入框中填写内容：{val}"
+    elif act == "upload":
+        instr = f"在「{friendly}」位置选择并上传测试文件：{val or step.get('file', '')}"
+    elif act == "press":
+        instr = f"按下键盘按键：{val or step.get('key', 'Enter')}"
+    elif act in ("check", "highlight", "inspect", "note_bug"):
+        instr = f"目视核查页面「{friendly}」的展示数据、状态与排版是否正常。"
+    else:
+        instr = f"按步骤「{title}」完成操作。"
+    expect = str(step.get("expect") or "").strip()
+    is_del = act in ("click", "press", "") and bool(
+        re.search(r"删除|清空|移除|卸载|注销|销毁|delete|remove|destroy|purge|drop", f"{title} {instr} {friendly}", re.IGNORECASE)
+    )
+    return title, instr, expect, is_del
+
+
+def _extract_video_frames_for_steps(case_path: Path, steps: list) -> dict[int, bytes]:
+    """Extract per-step crisp PNG frames from the best matching run's recorded video (.mp4/.webm) using report.json timestamps."""
+    import io
+
+    stem = case_path.stem.lower()
+    slug = re.sub(r"^solo-", "", stem)
+    slug = re.sub(r"-\d{8}-\d{6}$", "", slug).strip("-")
+    if not slug or not RUNS_DIR.exists():
+        return {}
+
+    def _find_video(d: Path):
+        for pat in ("video/*.mp4", "video/*.webm", "*.mp4", "*.webm"):
+            cands = sorted(d.glob(pat), key=lambda x: x.stat().st_size, reverse=True)
+            for c in cands:
+                if c.stat().st_size > 10000:
+                    return c
+        return None
+
+    dirs = sorted([d for d in RUNS_DIR.iterdir() if d.is_dir() and slug in d.name.lower()], key=lambda x: x.stat().st_mtime, reverse=True)
+    best_vid = None
+    best_results = []
+    for d in dirs:
+        vid = _find_video(d)
+        if not vid:
+            continue
+        rep = d / "report.json"
+        results = []
+        if rep.exists():
+            try:
+                rd = json.loads(rep.read_text(encoding="utf-8-sig"))
+                results = rd.get("results") or []
+            except Exception:
+                results = []
+        if results and len(results) >= len(steps) // 2:
+            best_vid = vid
+            best_results = results
+            break
+        if best_vid is None:
+            best_vid = vid
+            best_results = results
+
+    if not best_vid:
+        return {}
+
+    try:
+        import av
+        from PIL import Image as PILImage
+    except Exception:
+        return {}
+
+    out: dict[int, bytes] = {}
+    try:
+        container = av.open(str(best_vid))
+        stream = container.streams.video[0]
+        stream.thread_type = "AUTO"
+        tb = float(stream.time_base)
+        dur = float(container.duration) / 1_000_000.0 if container.duration else 0.0
+        if dur <= 0 and stream.duration:
+            dur = float(stream.duration) * tb
+
+        # Build step_num -> timestamp (seconds) from report.json results
+        step_ts: dict[int, float] = {}
+        cum = 0.0
+        for r in best_results:
+            el = float(r.get("elapsed_s") or 0.5)
+            sn = int(r.get("step") or 0)
+            if sn > 0:
+                step_ts[sn] = cum + el * 0.78
+            cum += el
+
+        # Compute target timestamp for each manual step index
+        targets: list[tuple[int, float]] = []
+        if step_ts and cum > 0:
+            scale = (dur / cum) if (dur > 1.0 and abs(dur - cum) / cum > 0.15) else 1.0
+            for idx, s in enumerate(steps):
+                orig = int(s.get("_orig_step") or (idx + 1))
+                t = step_ts.get(orig)
+                if t is None:
+                    t = (idx + 0.5) / max(1, len(steps)) * (dur if dur > 0 else cum)
+                else:
+                    t = t * scale
+                if dur > 0.5:
+                    t = max(0.2, min(dur - 0.15, t))
+                targets.append((idx, t))
+        else:
+            est_dur = dur if dur > 1.0 else max(5.0, len(steps) * 1.5)
+            for idx in range(len(steps)):
+                t = 0.3 + (idx / max(1, len(steps) - 1)) * max(0.5, est_dur - 0.6)
+                targets.append((idx, t))
+
+        # Single forward decode pass (handles webm/mp4 cleanly even without dense keyframes)
+        targets.sort(key=lambda x: x[1])
+        ti = 0
+        last_img = None
+        for frame in container.decode(stream):
+            if frame.pts is None:
+                continue
+            ft = float(frame.pts) * tb
+            while ti < len(targets) and ft >= targets[ti][1]:
+                idx = targets[ti][0]
+                im = frame.to_image().convert("RGB")
+                if im.width > 1400:
+                    nh = int(im.height * 1400 / im.width)
+                    im = im.resize((1400, nh), PILImage.Resampling.LANCZOS)
+                bio = io.BytesIO()
+                im.save(bio, format="PNG", optimize=True)
+                out[idx] = bio.getvalue()
+                last_img = out[idx]
+                ti += 1
+            if ti >= len(targets):
+                break
+        # Fill any trailing target past last decoded pts with last frame
+        while ti < len(targets) and last_img is not None:
+            out[targets[ti][0]] = last_img
+            ti += 1
+        container.close()
+    except Exception:
+        return out
+    return out
+
+
+def _prepare_manual_steps(raw_steps: list) -> list:
+    out = []
+    for orig_i, s in enumerate(raw_steps, 1):
+        act = str(s.get("action") or "").lower()
+        title = str(s.get("title") or "").strip()
+        if act == "screenshot" and not (s.get("guide") or s.get("instruction")):
+            continue
+        if act == "wait_ms":
+            if re.search(r"核查|验证|检查|确认|巡检|check|verify|assert", title, re.IGNORECASE):
+                cp = dict(s)
+                cp["action"] = "check"
+                cp["_orig_step"] = orig_i
+                out.append(cp)
+            continue
+        cp = dict(s)
+        cp["_orig_step"] = orig_i
+        out.append(cp)
+    return out or [dict(s, _orig_step=i) for i, s in enumerate(raw_steps, 1)]
+
+
+def export_case_manual(case_file: str, fmt: str = "docx"):
+    """Generate a step-by-step illustrated SOP manual in Word (.docx) or PDF (.pdf)."""
+    import base64
+    import html as html_mod
+    import io
+
+    p = CASES_DIR / Path(case_file).name
+    if not p.exists():
+        return None, "", f"找不到用例文件: {case_file}"
+    try:
+        case_data = json.loads(p.read_text(encoding="utf-8-sig"))
+    except Exception as e:
+        return None, "", f"用例解析失败: {e}"
+
+    case_name = str(case_data.get("name") or p.stem).strip()
+    base_url = str(case_data.get("base_url") or next((s.get("url") for s in (case_data.get("steps") or []) if s.get("url")), "") or "").strip()
+    steps = _prepare_manual_steps(case_data.get("steps") or [])
+    if not steps:
+        return None, "", "用例中没有可导出的步骤"
+
+    run_shots = _find_case_screenshots(p, case_data)
+    # Map screenshots cleanly across steps (explicit step filename first, then per-step video frames, then remaining run PNGs)
+    step_shot_map: dict[int, object] = {}
+    used_shots = set()
+    for i, s in enumerate(steps):
+        fn = str(s.get("filename") or s.get("screenshot") or "").strip()
+        if fn:
+            cand = Path(fn)
+            if cand.is_file():
+                step_shot_map[i] = cand
+                used_shots.add(str(cand))
+            else:
+                for rs in run_shots:
+                    if rs.name == Path(fn).name:
+                        step_shot_map[i] = rs
+                        used_shots.add(str(rs))
+                        break
+    if len(step_shot_map) < len(steps):
+        vid_frames = _extract_video_frames_for_steps(p, steps)
+        for idx, img_bytes in vid_frames.items():
+            if idx not in step_shot_map and img_bytes:
+                step_shot_map[idx] = img_bytes
+    rem_shots = [rs for rs in run_shots if str(rs) not in used_shots]
+    if rem_shots:
+        unassigned = [i for i in range(len(steps)) if i not in step_shot_map]
+        if unassigned:
+            if len(rem_shots) >= len(unassigned):
+                for pos, idx in enumerate(unassigned):
+                    shot_i = min(len(rem_shots) - 1, int(pos * len(rem_shots) / max(1, len(unassigned))))
+                    step_shot_map[idx] = rem_shots[shot_i]
+            else:
+                for pos, rs in enumerate(rem_shots):
+                    idx = unassigned[min(len(unassigned) - 1, int(pos * len(unassigned) / max(1, len(rem_shots))))]
+                    step_shot_map[idx] = rs
+
+    def _load_shot_png_bytes(item) -> bytes | None:
+        from PIL import Image as PILImage
+        if isinstance(item, (bytes, bytearray)):
+            return bytes(item)
+        if isinstance(item, Path) and item.is_file():
+            im = PILImage.open(item).convert("RGB")
+            if im.width > 1400:
+                nh = int(im.height * 1400 / im.width)
+                im = im.resize((1400, nh), PILImage.Resampling.LANCZOS)
+            bio = io.BytesIO()
+            im.save(bio, format="PNG", optimize=True)
+            return bio.getvalue()
+        return None
+
+    gen_time = time.strftime("%Y-%m-%d %H:%M")
+    safe_stem = re.sub(r"[^a-zA-Z0-9._\-\u4e00-\u9fa5]+", "_", case_name).strip("_")[:48] or p.stem
+
+    if fmt == "docx":
+        from docx import Document
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.shared import Inches, Pt, RGBColor
+        from PIL import Image as PILImage
+
+        doc = Document()
+        for sec in doc.sections:
+            sec.top_margin = Inches(0.75)
+            sec.bottom_margin = Inches(0.75)
+            sec.left_margin = Inches(0.8)
+            sec.right_margin = Inches(0.8)
+
+        # Title & Subtitle
+        h = doc.add_heading(f"{case_name} · 操作手册 (SOP)", level=0)
+        h.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        meta_tbl = doc.add_table(rows=4, cols=2)
+        meta_tbl.style = "Light Grid Accent 1"
+        meta_rows = [
+            ("目标系统入口", base_url or "见各步骤说明"),
+            ("操作步骤总数", f"{len(steps)} 步（已自动过滤机器空等步骤）"),
+            ("实拍附图数量", f"{len(step_shot_map)} 张高清实拍图"),
+            ("手册生成时间", f"{gen_time} · 由 RPT 自动生成"),
+        ]
+        for r_i, (k, v) in enumerate(meta_rows):
+            meta_tbl.cell(r_i, 0).text = k
+            meta_tbl.cell(r_i, 1).text = v
+        doc.add_paragraph("")
+
+        for i, s in enumerate(steps):
+            title, instr, expect, is_del = _manual_step_info(s)
+            sh = doc.add_heading(f"第 {i + 1} 步：{title}", level=2)
+            if is_del:
+                warn_p = doc.add_paragraph()
+                wr = warn_p.add_run("⚠️ 高危删除操作提示：执行前请务必核实目标对象无误，切勿误删业务原有数据。")
+                wr.bold = True
+                wr.font.color.rgb = RGBColor(0xDC, 0x26, 0x26)
+                wr.font.size = Pt(10)
+            p_ins = doc.add_paragraph()
+            r_lbl = p_ins.add_run("操作步骤：")
+            r_lbl.bold = True
+            p_ins.add_run(instr)
+            if expect:
+                p_exp = doc.add_paragraph()
+                r_el = p_exp.add_run("验收检查点：")
+                r_el.bold = True
+                r_el.font.color.rgb = RGBColor(0x15, 0x80, 0x3D)
+                p_exp.add_run(expect)
+            shot_item = step_shot_map.get(i)
+            if shot_item is not None:
+                try:
+                    raw_png = _load_shot_png_bytes(shot_item)
+                    if raw_png:
+                        bio = io.BytesIO(raw_png)
+                        doc.add_picture(bio, width=Inches(6.2))
+                        cap = doc.add_paragraph(f"图 {i + 1}：{title}（实拍参考）")
+                        cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        if cap.runs:
+                            cap.runs[0].font.size = Pt(9)
+                            cap.runs[0].font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+                except Exception:
+                    pass
+
+        buf = io.BytesIO()
+        doc.save(buf)
+        return buf.getvalue(), f"{safe_stem}_操作手册.docx", ""
+
+    # PDF generation via clean self-contained HTML + headless Edge/Chromium print-to-PDF
+    from PIL import Image as PILImage
+    from playwright.sync_api import sync_playwright
+
+    step_blocks = []
+    for i, s in enumerate(steps):
+        title, instr, expect, is_del = _manual_step_info(s)
+        img_html = ""
+        shot_item = step_shot_map.get(i)
+        if shot_item is not None:
+            try:
+                raw_png = _load_shot_png_bytes(shot_item)
+                if raw_png:
+                    b64 = base64.b64encode(raw_png).decode("ascii")
+                    img_html = f'<div class="shot-box"><img src="data:image/png;base64,{b64}" /><div class="cap">图 {i + 1}：{html_mod.escape(title)}</div></div>'
+            except Exception:
+                pass
+        warn_html = '<div class="warn">⚠️ 高危删除操作提示：执行前请务必核实目标对象无误，切勿误删业务原有数据。</div>' if is_del else ""
+        exp_html = f'<div class="exp"><b>✅ 验收检查点：</b>{html_mod.escape(expect)}</div>' if expect else ""
+        step_blocks.append(f"""
+        <div class="step-card">
+          <div class="st-hd"><span class="st-num">STEP {i + 1}</span><h3>{html_mod.escape(title)}</h3></div>
+          {warn_html}
+          <div class="st-ins"><b>操作步骤：</b>{html_mod.escape(instr)}</div>
+          {exp_html}
+          {img_html}
+        </div>""")
+
+    manual_html = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+      @page {{ size: A4; margin: 14mm 14mm 16mm 14mm; }}
+      * {{ box-sizing: border-box; }}
+      body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #0f172a; margin: 0; line-height: 1.6; }}
+      .cover {{ background: #0f172a; color: #f8fafc; border-radius: 10px; padding: 20px 24px; margin-bottom: 16px; }}
+      .cover h1 {{ margin: 0 0 8px; font-size: 20px; font-weight: 800; }}
+      .cover .meta {{ font-size: 12px; color: #cbd5e1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }}
+      .step-card {{ border: 1px solid #cbd5e1; border-radius: 9px; padding: 14px 16px; margin-bottom: 14px; page-break-inside: avoid; background: #fff; }}
+      .st-hd {{ display: flex; align-items: center; gap: 10px; margin-bottom: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }}
+      .st-num {{ background: #2563eb; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 999px; flex-shrink: 0; }}
+      .st-hd h3 {{ margin: 0; font-size: 14.5px; color: #0f172a; }}
+      .st-ins {{ font-size: 12.5px; color: #1e293b; margin-bottom: 6px; }}
+      .exp {{ font-size: 12px; color: #166534; background: #f0fdf4; border-left: 3px solid #16a34a; padding: 6px 10px; border-radius: 5px; margin-bottom: 8px; }}
+      .warn {{ font-size: 12px; color: #991b1b; background: #fef2f2; border-left: 3px solid #dc2626; padding: 6px 10px; border-radius: 5px; margin-bottom: 8px; font-weight: 700; }}
+      .shot-box {{ margin-top: 8px; text-align: center; }}
+      .shot-box img {{ max-width: 100%; max-height: 330px; border: 1px solid #cbd5e1; border-radius: 6px; object-fit: contain; }}
+      .cap {{ font-size: 11px; color: #64748b; margin-top: 4px; }}
+    </style></head><body>
+      <div class="cover">
+        <h1>{html_mod.escape(case_name)} · 标准操作手册 (SOP)</h1>
+        <div class="meta">
+          <div><b>系统入口：</b>{html_mod.escape(base_url or "见各步骤说明")}</div>
+          <div><b>操作步骤：</b>共 {len(steps)} 步</div>
+          <div><b>实拍附图：</b>{len(step_shot_map)} 张高清截图</div>
+          <div><b>生成时间：</b>{gen_time} · RPT 自动生成</div>
+        </div>
+      </div>
+      {''.join(step_blocks)}
+    </body></html>"""
+
+    try:
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(channel="msedge", headless=True)
+            except Exception:
+                browser = pw.chromium.launch(headless=True)
+            pg = browser.new_page(viewport={"width": 1200, "height": 900})
+            pg.set_content(manual_html, wait_until="load")
+            pdf_bytes = pg.pdf(format="A4", print_background=True)
+            browser.close()
+        return pdf_bytes, f"{safe_stem}_操作手册.pdf", ""
+    except Exception as e:
+        return None, "", f"PDF 生成失败: {e}"
+
+
 def export_case_bundle(case_file: str, fmt: str = "portable"):
     """Export a case as either a standalone portable ZIP or an importable RPT bundle ZIP."""
     import io, zipfile
@@ -2478,6 +2890,14 @@ HTML_PAGE = r"""<!doctype html>
         <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:4px;">2. RPT 完整录屏包（发给已装 RPT 的同事）</div>
         <div style="font-size:12px;color:#64748b;margin-bottom:10px;">对方在自己 RPT 看板点「📥 导入向导」选中此包即可导入，支持浏览器红框指导、MP4 录屏留档、参数动态切换与工单闭环。</div>
         <button style="padding:6px 14px;font-size:13px;background:#059669;color:#fff;border:none;border-radius:8px;cursor:pointer;" onclick="downloadExport('rpt')">🎬 下载 RPT 完整录屏包 (.zip)</button>
+      </div>
+      <div style="border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;background:#eff6ff;">
+        <div style="font-weight:700;font-size:14px;color:#0f172a;margin-bottom:4px;">3. 一键导出图文操作手册（Word / PDF 标准 SOP）</div>
+        <div style="font-size:12px;color:#475569;margin-bottom:10px;">自动过滤机器空等步骤，把每一步大白话操作说明、验收检查点与高清实拍截图排版成图文并茂的操作手册，发给客户或新人直接照做。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="primary" style="padding:6px 14px;font-size:13px;" onclick="downloadExport('manual_docx')">📘 导出 Word 手册 (.docx)</button>
+          <button style="padding:6px 14px;font-size:13px;background:#dc2626;color:#fff;border:none;border-radius:8px;cursor:pointer;" onclick="downloadExport('manual_pdf')">📕 导出 PDF 手册 (.pdf)</button>
+        </div>
       </div>
     </div>
   </div>
@@ -4909,6 +5329,25 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             cf = (qs.get("file") or [""])[0]
             fmt = (qs.get("format") or ["portable"])[0].lower()
+            if fmt in ("manual_docx", "manual_pdf"):
+                m_fmt = "docx" if fmt == "manual_docx" else "pdf"
+                raw, dl_name, err = export_case_manual(cf, m_fmt)
+                if err or raw is None:
+                    self._json({"ok": False, "message": err or "手册生成失败"}, 404)
+                    return
+                encoded_name = urllib.parse.quote(dl_name)
+                ctype = (
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    if m_fmt == "docx" else "application/pdf"
+                )
+                fallback_name = "rpt-manual.docx" if m_fmt == "docx" else "rpt-manual.pdf"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Disposition", f"attachment; filename=\"{fallback_name}\"; filename*=UTF-8''{encoded_name}")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             raw, dl_name, err = export_case_bundle(cf, fmt)
             if err or raw is None:
                 self._json({"ok": False, "message": err or "导出失败"}, 404)
