@@ -3078,6 +3078,7 @@ HTML_PAGE = r"""<!doctype html>
               <button id="bugClearSelBtn" onclick="clearBugSelection()" style="height:28px;padding:0 9px;font-size:12px;display:none;">清空选择</button>
               <span id="bugSelCount" style="font-size:12px;font-weight:600;color:#1d4ed8;">已选 0 条</span>
               <div class="btns" style="margin-left:auto;gap:6px;">
+                <button id="bugBatchExportBtn" onclick="exportSelectedBugs('xlsx')" disabled style="height:28px;padding:0 10px;font-size:12px;">导出选中 Excel (0)</button>
                 <button id="bugBatchCopyBtn" onclick="copySelectedBugsPrompt()" disabled style="height:28px;padding:0 10px;font-size:12px;">复制选中工单指令</button>
                 <button id="bugBatchDispatchBtn" class="primary" onclick="batchDispatchSelected()" disabled style="height:28px;padding:0 12px;font-size:12px;">一键批量派发 (0)</button>
               </div>
@@ -4221,6 +4222,11 @@ function updateBugBatchBar() {
   }
   const copyBtn = document.getElementById('bugBatchCopyBtn');
   if (copyBtn) copyBtn.disabled = n === 0;
+  const expBtn = document.getElementById('bugBatchExportBtn');
+  if (expBtn) {
+    expBtn.disabled = n === 0;
+    expBtn.textContent = en ? `Export Selected (${n})` : `导出选中 Excel (${n})`;
+  }
   const openCnt = (LAST_FILTERED_BUGS || []).filter(b => {
     const st = String(b.status || 'OPEN').toUpperCase();
     return st !== 'FIXED' && st !== 'CLOSED' && st !== 'DISMISSED';
@@ -4254,6 +4260,15 @@ async function batchDispatchSelected() {
     refreshAll();
     pollJob();
   }
+}
+
+function exportSelectedBugs(fmt) {
+  const ids = Array.from(SELECTED_BUG_IDS);
+  if (!ids.length) return;
+  const qs = new URLSearchParams();
+  qs.set('fmt', fmt || 'xlsx');
+  qs.set('ids', ids.join(','));
+  window.location.href = '/api/bugs/export?' + qs.toString();
 }
 
 function copySelectedBugsPrompt() {
@@ -5745,6 +5760,8 @@ class Handler(BaseHTTPRequestHandler):
             run_filter = (qs.get("run") or [""])[0].strip()
             site_filter = (qs.get("site") or [""])[0].strip()
             status_filter = (qs.get("status") or [""])[0].strip()
+            ids_raw = (qs.get("ids") or [""])[0].strip()
+            id_set = {x.strip() for x in ids_raw.split(",") if x.strip()} if ids_raw else set()
             host = self.headers.get("Host") or "127.0.0.1:39899"
 
             def _bug_site_py(b):
@@ -5762,6 +5779,8 @@ class Handler(BaseHTTPRequestHandler):
                     return raw_u[:32] or "未分类项目"
 
             items = load_all_bugs_merged()
+            if id_set:
+                items = [b for b in items if str(b.get("id") or "") in id_set]
             if run_filter:
                 items = [
                     b for b in items
@@ -5778,7 +5797,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     items = [b for b in items if str(b.get("status") or "") == status_filter]
 
-            if run_filter:
+            if id_set:
+                fname_base = f"bugs_selected_{len(items)}"
+            elif run_filter:
                 fname_base = f"bugs_{run_filter}"
             elif site_filter and site_filter != "ALL":
                 safe_site = re.sub(r"[^a-zA-Z0-9._\-\u4e00-\u9fa5]+", "_", site_filter).strip("_") or "project"
