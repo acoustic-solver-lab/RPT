@@ -72,6 +72,7 @@ COACH_INIT_JS = r"""
         border: 1px solid rgba(148, 163, 184, 0.45);
         border-top: 3px solid #2563eb;
         border-radius: 10px; padding: 9px 12px;
+        max-height: calc(100vh - 28px); overflow-y: auto;
         color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         box-shadow: 0 10px 28px rgba(15,23,42,0.14);
         user-select: none;
@@ -249,12 +250,17 @@ COACH_INIT_JS = r"""
         bar.classList.toggle('collapsed');
         document.getElementById('__rpt_c_toggle').textContent = bar.classList.contains('collapsed') ? '展开向导' : '折叠';
       };
-      document.getElementById('__rpt_c_prev').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('prev', {}); };
-      document.getElementById('__rpt_c_next').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('next', {}); };
-      document.getElementById('__rpt_c_auto').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('auto', {}); };
+      document.getElementById('__rpt_c_prev').onclick = () => { window.__rptCoachAction('prev', {}); };
+      document.getElementById('__rpt_c_next').onclick = () => { window.__rptCoachAction('next', {}); };
+      document.getElementById('__rpt_c_auto').onclick = () => {
+        const ab = document.getElementById('__rpt_c_auto');
+        if (ab) { ab.disabled = true; ab.textContent = '⏳ 执行中...'; }
+        window.__rptCoachAction('auto', {});
+      };
       document.getElementById('__rpt_c_hlbtn').onclick = () => { window.__rptCoachUserDragged = false; window.__rptCoachAction('relocate', {}); };
       document.getElementById('__rpt_c_bug').onclick = () => {
         document.getElementById('__rpt_c_bugbox').classList.toggle('open');
+        if (window.__rptClampBar) window.__rptClampBar();
       };
       document.getElementById('__rpt_c_bugcancel').onclick = () => {
         document.getElementById('__rpt_c_bugbox').classList.remove('open');
@@ -281,10 +287,35 @@ COACH_INIT_JS = r"""
       expEl.style.display = 'none';
     }
     document.getElementById('__rpt_c_prev').disabled = (state.index <= 0);
+    const autoBtn = document.getElementById('__rpt_c_auto');
+    if (autoBtn) {
+      autoBtn.disabled = !!state.autoDisabled;
+      autoBtn.textContent = state.autoDisabled ? '⚠️ 需人工操作' : '⚡ 替我执行';
+    }
     document.getElementById('__rpt_c_next').textContent = (state.index + 1 >= state.total)
       ? '🎉 完成最后一步并保存录屏'
       : '✅ 下一步 (通过) →';
   };
+
+  window.__rptClampBar = function() {
+    const bar = document.getElementById('__rpt_coach_bar');
+    if (!bar) return;
+    const vw = Math.min(window.innerWidth || 1280, document.documentElement.clientWidth || 1280);
+    const vh = Math.min(window.innerHeight || 720, document.documentElement.clientHeight || 720);
+    const bw = bar.offsetWidth || 370;
+    const bh = bar.offsetHeight || 160;
+    const cur = bar.getBoundingClientRect();
+    if (cur.bottom > vh - 16 || cur.top < 10) {
+      const safeTop = Math.max(12, Math.min(vh - bh - 20, cur.top));
+      bar.style.top = Math.round(safeTop) + 'px';
+    }
+    if (cur.right > vw - 12 || cur.left < 10) {
+      bar.style.transform = 'none';
+      const safeLeft = Math.max(12, Math.min(vw - bw - 12, cur.left));
+      bar.style.left = Math.round(safeLeft) + 'px';
+    }
+  };
+  window.addEventListener('resize', () => { if (window.__rptClampBar) window.__rptClampBar(); });
 
   window.__rptHighlightRect = function(rect, label) {
     let box = document.getElementById('__rpt_coach_hl');
@@ -324,35 +355,36 @@ COACH_INIT_JS = r"""
       bar.classList.add('anchored');
       bar.classList.remove('arrow-top', 'arrow-bottom', 'arrow-left', 'arrow-right');
       bar.style.transform = 'none';
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const barRect = bar.getBoundingClientRect();
-      const bw = barRect.width || Math.min(370, vw * 0.88);
-      const bh = barRect.height || 150;
+      void bar.offsetHeight; // force sync reflow after width change
+      const vw = Math.min(window.innerWidth || 1280, document.documentElement.clientWidth || 1280);
+      const vh = Math.min(window.innerHeight || 720, document.documentElement.clientHeight || 720);
+      const bw = bar.offsetWidth || Math.min(370, vw * 0.88);
+      const bh = bar.offsetHeight || 160;
+      const maxSafeTop = Math.max(12, Math.min(vh - bh - 24, Math.round(vh * 0.65)));
       const targetCx = rect.x + rect.width / 2;
       const targetCy = rect.y + rect.height / 2;
       const spaceRight = vw - (rect.x + rect.width) - 16;
       const spaceLeft = rect.x - 16;
       const spaceAbove = rect.y - 16;
-      const spaceBelow = vh - (rect.y + rect.height) - 16;
+      const spaceBelow = vh - (rect.y + rect.height) - 24;
 
       let left = 12, top = 12;
       if (spaceRight >= bw + 14) {
         placement = 'right';
         left = rect.x + rect.width + 18;
-        top = Math.max(12, Math.min(vh - bh - 12, targetCy - bh / 2));
+        top = Math.max(12, Math.min(maxSafeTop, targetCy - bh / 2));
         bar.classList.add('arrow-left');
       } else if (spaceLeft >= bw + 14) {
         placement = 'left';
         left = rect.x - bw - 18;
-        top = Math.max(12, Math.min(vh - bh - 12, targetCy - bh / 2));
+        top = Math.max(12, Math.min(maxSafeTop, targetCy - bh / 2));
         bar.classList.add('arrow-right');
       } else if (spaceAbove >= bh + 14) {
         placement = 'above';
         left = Math.max(12, Math.min(vw - bw - 12, targetCx - bw / 2));
-        top = rect.y - bh - 16;
+        top = Math.max(12, Math.min(maxSafeTop, rect.y - bh - 16));
         bar.classList.add('arrow-bottom');
-      } else if (spaceBelow >= bh + 14) {
+      } else if (spaceBelow >= bh + 14 && (rect.y + rect.height + 16) <= maxSafeTop) {
         placement = 'below';
         left = Math.max(12, Math.min(vw - bw - 12, targetCx - bw / 2));
         top = rect.y + rect.height + 16;
@@ -360,10 +392,13 @@ COACH_INIT_JS = r"""
       } else {
         placement = 'corner';
         left = Math.max(12, vw - bw - 16);
-        top = 12;
+        top = 14;
       }
+      left = Math.max(12, Math.min(vw - bw - 12, left));
+      top = Math.max(12, Math.min(maxSafeTop, top));
       bar.style.left = Math.round(left) + 'px';
       bar.style.top = Math.round(top) + 'px';
+      requestAnimationFrame(() => { if (window.__rptClampBar) window.__rptClampBar(); });
       if (arrow) {
         arrow.style.left = '';
         arrow.style.top = '';
@@ -409,12 +444,23 @@ def _build_guide_text(step: dict) -> tuple[str, str]:
     """Generate plain-Chinese manual testing instruction and spotlight tag from a case step."""
     custom = (step.get("guide") or step.get("instruction") or "").strip()
     action = str(step.get("action") or "check").lower()
-    title = str(step.get("title") or action)
+    title = str(step.get("title") or action).strip()
     url = str(step.get("url") or "")
-    val = str(step.get("value") or "")
-    sel = step.get("selector") or ""
+    raw_val = str(step.get("value") or "")
+    val = "（测试账号密码）" if raw_val in ("${QA_PASS}", "${RPT_LOGIN_PASS}") else raw_val
     loc = step.get("locator") or {}
-    target_desc = sel or loc.get("text") or loc.get("label") or loc.get("placeholder") or loc.get("css") or title
+    # Prefer human-readable label/text/name/title over raw CSS selectors
+    friendly_target = (
+        loc.get("text")
+        or loc.get("name")
+        or loc.get("label")
+        or loc.get("placeholder")
+        or title
+        or step.get("selector")
+        or loc.get("css")
+        or "目标区域"
+    )
+    friendly_target = str(friendly_target).strip()
 
     if custom:
         tag = str(step.get("tag") or "").strip()
@@ -424,7 +470,7 @@ def _build_guide_text(step: dict) -> tuple[str, str]:
             elif action == "click":
                 tag = "👉 点击这里"
             elif action == "goto":
-                tag = "🌐 点击「替我执行」跳转"
+                tag = "🌐 点「替我执行」跳转"
             elif action in ("highlight", "inspect", "check"):
                 tag = "👀 检查这里"
             else:
@@ -432,20 +478,20 @@ def _build_guide_text(step: dict) -> tuple[str, str]:
         return custom, tag
 
     if action == "goto":
-        return f"请打开目标页面：{url}（可点击「替我执行这一步」自动跳转），确认页面正常加载且无白屏或报错。", "🌐 目标页面"
+        return f"打开页面：{url}（可直接点下方「⚡ 替我执行」自动跳转），确认无白屏或报错。", "🌐 目标页面"
     if action == "ensure_login":
-        return "请确认当前已登录测试账号；如停留在登录页，请输入测试账号密码完成登录，登录后点「下一步」。", "🔑 登录这里"
+        return "确认已登录测试账号；如在登录页，请手动输入账号密码登录，或配置 .env 后点「⚡ 替我执行」。", "🔑 登录这里"
     if action == "click":
-        return f"请在页面上找到并点击【{target_desc}】（红框已为你标出位置）。", "👉 点击这里"
+        return f"在页面上点击「{friendly_target}」（红框已标出位置），完成后点「下一步」。", "👉 点击这里"
     if action == "fill":
-        return f"请在红框标出的输入框【{target_desc}】中输入内容：「{val}」。", "✏️ 填写这里"
+        return f"在红框标出的「{friendly_target}」输入框中填入：{val}", "✏️ 填写这里"
     if action == "upload":
-        return f"请在红框位置上传测试文件：{val or step.get('file', '')}。", "📎 上传这里"
+        return f"在红框位置上传测试文件：{val or step.get('file', '')}", "📎 上传这里"
     if action == "press":
-        return f"请按下键盘按键：【{val or step.get('key', 'Enter')}】。", "⌨️ 按键"
+        return f"按下键盘按键：{val or step.get('key', 'Enter')}", "⌨️ 按键"
     if action in ("highlight", "inspect", "check", "note_bug"):
-        return f"请重点目视检查红框区域【{target_desc}】，核对文字、数据与排版是否符合下方验收检查点。", "👀 检查这里"
-    return f"请按步骤「{title}」完成人工操作，确认无误后点击「下一步」。", "👉 操作这里"
+        return f"目视核对红框区域「{friendly_target}」，确认数据与排版符合下方检查点后点「下一步」。", "👀 检查这里"
+    return f"按步骤「{title}」完成操作，确认无误后点「下一步」。", "👉 操作这里"
 
 
 _TEMP_ATTR_RE = re.compile(
@@ -604,9 +650,27 @@ def run_guide(case_path: Path, headless_test: bool = False):
             idx = state["index"]
             step = steps[idx]
             guide_txt, hl_tag = _build_guide_text(step)
-            if _is_delete_step(step):
+            is_del = _is_delete_step(step)
+            if is_del:
                 guide_txt = "⚠️【高危删除确认】" + guide_txt + "（请务必核实删除对象无误，已禁用自动执行）"
                 hl_tag = "⚠️ 高危删除·请先确认"
+            rect = None
+            has_loc_spec = bool(step.get("selector") or step.get("locator"))
+            if relocate and has_loc_spec:
+                try:
+                    loc = _resolve_locator(page, step)
+                    if loc is not None:
+                        try:
+                            loc.wait_for(state="visible", timeout=1800)
+                        except Exception:
+                            pass
+                        if loc.count() > 0:
+                            loc.scroll_into_view_if_needed(timeout=1500)
+                            rect = loc.bounding_box(timeout=1500)
+                except Exception:
+                    rect = None
+                if rect is None and str(step.get("action") or "").lower() in ("click", "fill"):
+                    state["notice"] = "当前视野暂未找到红框目标，可滚动页面、手动操作或点「重新定位」"
             ui_state = {
                 "index": idx,
                 "total": len(steps),
@@ -614,20 +678,13 @@ def run_guide(case_path: Path, headless_test: bool = False):
                 "guide": guide_txt,
                 "expect": step.get("expect") or "",
                 "notice": state["notice"],
+                "autoDisabled": is_del,
             }
             try:
                 page.evaluate("s => window.__rptRenderCoach && window.__rptRenderCoach(s)", ui_state)
             except Exception:
                 return
             if relocate:
-                rect = None
-                try:
-                    loc = _resolve_locator(page, step)
-                    if loc is not None and loc.count() > 0:
-                        loc.scroll_into_view_if_needed(timeout=2000)
-                        rect = loc.bounding_box(timeout=2000)
-                except Exception:
-                    rect = None
                 try:
                     page.evaluate("([r, t]) => window.__rptHighlightRect && window.__rptHighlightRect(r, t)", [rect, hl_tag])
                 except Exception:
@@ -665,8 +722,23 @@ def run_guide(case_path: Path, headless_test: bool = False):
                     state["notice"] = "已自动跳转到目标页面，自动进入下一步"
                     return True
                 elif act == "ensure_login":
-                    u_val = str(step.get("username") or os.environ.get("RPT_LOGIN_USER") or os.environ.get("QA_USERNAME") or "").strip()
-                    p_val = str(step.get("password") or os.environ.get("RPT_LOGIN_PASS") or os.environ.get("QA_PASSWORD") or "").strip()
+                    case_auth = data.get("auth") or {}
+                    u_val = str(
+                        step.get("username")
+                        or case_auth.get("username")
+                        or os.environ.get("RPT_LOGIN_USER")
+                        or os.environ.get("QA_USER")
+                        or os.environ.get("QA_USERNAME")
+                        or ""
+                    ).strip()
+                    p_val = str(
+                        step.get("password")
+                        or case_auth.get("password")
+                        or os.environ.get("RPT_LOGIN_PASS")
+                        or os.environ.get("QA_PASS")
+                        or os.environ.get("QA_PASSWORD")
+                        or ""
+                    ).strip()
                     pwd_box = page.locator("input[type='password']").first
                     if pwd_box.count() == 0 and "/login" not in (page.url or "").lower():
                         state["notice"] = "当前已登录，自动进入下一步"
@@ -707,7 +779,13 @@ def run_guide(case_path: Path, headless_test: bool = False):
                     if loc and loc.count() > 0:
                         loc.scroll_into_view_if_needed(timeout=3000)
                         loc.click(timeout=5000)
-                        loc.fill(str(step.get("value") or ""), timeout=5000)
+                        fill_val = str(step.get("value") or "")
+                        if fill_val in ("${QA_PASS}", "${RPT_LOGIN_PASS}"):
+                            fill_val = str(os.environ.get("RPT_LOGIN_PASS") or os.environ.get("QA_PASS") or os.environ.get("QA_PASSWORD") or "")
+                            if not fill_val:
+                                state["notice"] = "🔑 该步为密码框且未配置环境变量 QA_PASS，请手动输入密码后点「下一步」"
+                                return False
+                        loc.fill(fill_val, timeout=5000)
                         try:
                             loc.dispatch_event("input")
                             loc.dispatch_event("change")
@@ -738,6 +816,11 @@ def run_guide(case_path: Path, headless_test: bool = False):
             try:
                 page.goto(first_url, wait_until="domcontentloaded", timeout=25000)
                 page.wait_for_timeout(800)
+                # Auto-advance past initial redundant 'goto' step so user lands directly on first real action
+                if len(steps) > 1 and str(steps[0].get("action") or "").lower() == "goto" and steps[0].get("url") == first_url:
+                    state["results"].append({"step": 1, "title": steps[0].get("title", "打开首页"), "status": "PASS"})
+                    state["index"] = 1
+                    state["notice"] = "已自动打开目标页，直接按红框开始操作（可拖动本向导栏到任意角落）"
             except Exception:
                 pass
 
