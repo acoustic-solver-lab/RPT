@@ -701,9 +701,9 @@ def create_bug_ticket(body: dict):
             if "," in shot_b64:
                 shot_b64 = shot_b64.split(",", 1)[1]
             raw_img = base64.b64decode(shot_b64)
-            target_dir = RUNS_DIR / (run_id or f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-api-bugs")
+            target_dir = RUNS_DIR / (run_id or f"{time.strftime('%Y%m%d-%H%M%S')}-api-bugs")
             target_dir.mkdir(parents=True, exist_ok=True)
-            img_file = target_dir / f"bug_{datetime.now().strftime('%H%M%S')}.png"
+            img_file = target_dir / f"bug_{time.strftime('%H%M%S')}.png"
             img_file.write_bytes(raw_img)
             shot_path = str(img_file)
             if not run_id:
@@ -726,7 +726,7 @@ def create_bug_ticket(body: dict):
                 and existing.get("status") not in ("FIXED", "DISMISSED")
             ):
                 return True, f"已存在相同活跃工单（自动去重）：{existing.get('id')}", existing
-        bug_id = str(body.get("id") or "").strip() or f"BUG-{datetime.now().strftime('%m%d%H%M%S')}-{len(items) + 1}"
+        bug_id = str(body.get("id") or "").strip() or f"BUG-{time.strftime('%m%d%H%M%S')}-{len(items) + 1}"
         rec = {
             "id": bug_id,
             "run_id": run_id,
@@ -741,7 +741,7 @@ def create_bug_ticket(body: dict):
             "screenshot": shot_path,
             "status": "OPEN",
             "round": 0,
-            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "history": [f"通过 POST /api/bugs 自动登记入池（级别 {level}）"],
         }
         items.insert(0, rec)
