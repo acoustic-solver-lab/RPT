@@ -2684,6 +2684,8 @@ HTML_PAGE = r"""<!doctype html>
     .card-hd h2 { font-size: 14px; }
     .btns, .filter-bar { flex-wrap: wrap; gap: 6px; }
     input[type="text"], input[type="search"], select { max-width: 100%; min-width: 0; }
+    #bugFilterBar2 select, #runFilterBar select { width: 100%; max-width: 100% !important; }
+    #bugBatchBar .btns { width: 100%; margin-left: 0 !important; justify-content: flex-start; }
     button { min-height: 34px; }
     .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .run-bug-item, .case-row, .run-row { flex-direction: column; align-items: stretch !important; gap: 8px; }
@@ -3763,7 +3765,13 @@ function openVideo(src, title, fname, ext) {
     }
   }
   };
-  v.src = src;
+  const isRawWebm = fname && ((ext || '').toLowerCase() === 'webm' || String(src || '').toLowerCase().endsWith('.webm'));
+  if (isRawWebm) {
+    titleEl.textContent = title + '（首次播放自动去白屏转码 MP4，后续秒开...）';
+    v.src = mp4FallbackUrl;
+  } else {
+    v.src = src;
+  }
   v.load();
   modal.classList.add('open');
   v.play().catch(() => {});
@@ -5471,6 +5479,11 @@ def _ensure_video_format(run_id: str, fmt: str = "mp4") -> Path | None:
             tmp_path.unlink(missing_ok=True)
         return None
     tmp_path.replace(out_path)
+    if fmt == "mp4" and src.suffix.lower() == ".webm" and src != out_path:
+        try:
+            src.unlink(missing_ok=True)
+        except OSError:
+            pass
     return out_path
 
 
