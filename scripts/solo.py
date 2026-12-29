@@ -248,7 +248,13 @@ class SoloSession:
         vp_w = int(os.environ.get("RPT_VIEWPORT_WIDTH", "1920"))
         vp_h = int(os.environ.get("RPT_VIEWPORT_HEIGHT", "1080"))
         self.pw = sync_playwright().start()
-        launch_args = [f"--window-size={vp_w},{vp_h}"]
+        launch_args = [
+            f"--window-size={vp_w},{vp_h}",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-background-timer-throttling",
+            "--disable-features=CalculateNativeWinOcclusion",
+        ]
         try:
             self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=350, args=launch_args)
         except Exception:
@@ -328,46 +334,62 @@ class SoloSession:
             trace_path = self.run_dir / "trace.zip"
             if self.enable_trace:
                 self.context.tracing.stop(path=str(trace_path))
+            try:
+                self.context.close()
+            except Exception:
+                pass
             self.browser.close()
             self.pw.stop()
             self.should_stop = True
-            # Fast video finalization:
-            # - Large WebM (>40MB): lossless remux (-c copy) in 2-5s to write Duration & Cues seek table (instant scrubbing, no 20-min re-encode)
-            # - Small WebM (<=40MB): ultrafast H.264 MP4 with +faststart in background
+            # Finalize video: auto-detect & trim leading white frames, encode compact 720P 8fps H.264 MP4 with +faststart
             try:
                 import subprocess, imageio_ffmpeg
                 vid_dir = self.run_dir / "video"
                 webms = list(vid_dir.glob("*.webm"))
                 if webms:
                     src = webms[0]
-                    src_mb = src.stat().st_size / (1024 * 1024)
-                    trim_ss = 0.0
+                    fallback_trim = 0.0
                     if self._first_active_ts > self._rec_start_ts:
-                        trim_ss = max(0.0, self._first_active_ts - self._rec_start_ts - 0.5)
+                        fallback_trim = max(0.0, self._first_active_ts - self._rec_start_ts - 0.5)
                     out = vid_dir / (src.stem + ".mp4")
                     tmp_out = vid_dir / (src.stem + ".tmp.mp4")
-                    ff_cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-err_detect", "ignore_err"]
-                    if trim_ss >= 1.5:
-                        ff_cmd.extend(["-ss", f"{trim_ss:.2f}"])
-                    ff_cmd.extend([
-                        "-i", str(src),
-                        "-vf", "scale='min(1280,iw)':-2",
-                        "-r", "8",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
-                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
-                    ])
-                    remove_src = True
+                    ff_exe = imageio_ffmpeg.get_ffmpeg_exe()
                     helper_code = (
                         "import pathlib, subprocess\n"
-                        f"ff_cmd = {ff_cmd!r}\n"
+                        f"ff_exe = {ff_exe!r}\n"
                         f"src = pathlib.Path({str(src)!r})\n"
                         f"out = pathlib.Path({str(out)!r})\n"
                         f"tmp_out = pathlib.Path({str(tmp_out)!r})\n"
-                        f"remove_src = {remove_src!r}\n"
+                        f"trim_ss = {fallback_trim!r}\n"
+                        "try:\n"
+                        "    import av\n"
+                        "    c = av.open(str(src))\n"
+                        "    st = c.streams.video[0]\n"
+                        "    tb = float(st.time_base)\n"
+                        "    for i, fr in enumerate(c.decode(st)):\n"
+                        "        if i % 3 != 0:\n"
+                        "            continue\n"
+                        "        t = float(fr.pts) * tb if fr.pts is not None else (i / 25.0)\n"
+                        "        if fr.to_ndarray(format='rgb24').std() > 12.0:\n"
+                        "            trim_ss = max(0.0, t - 0.3)\n"
+                        "            break\n"
+                        "        if t > 180.0:\n"
+                        "            break\n"
+                        "    c.close()\n"
+                        "except Exception:\n"
+                        "    pass\n"
+                        "ff_cmd = [ff_exe, '-y', '-err_detect', 'ignore_err', '-i', str(src)]\n"
+                        "if trim_ss >= 0.8:\n"
+                        "    ff_cmd.extend(['-ss', f'{trim_ss:.2f}'])\n"
+                        "ff_cmd.extend([\n"
+                        "    '-vf', \"scale='min(1280,iw)':-2\", '-r', '8',\n"
+                        "    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28',\n"
+                        "    '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', str(tmp_out),\n"
+                        "])\n"
                         "r = subprocess.run(ff_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
                         "if r.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 10000:\n"
                         "    tmp_out.replace(out)\n"
-                        "    if remove_src and src != out:\n"
+                        "    if src != out:\n"
                         "        src.unlink(missing_ok=True)\n"
                         "else:\n"
                         "    tmp_out.unlink(missing_ok=True)\n"
