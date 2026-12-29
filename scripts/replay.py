@@ -354,7 +354,17 @@ def run_case(case_path: Path, slow_ms: int, headless: bool, keep_open: float):
     with sync_playwright() as p:
         vp_w = int(os.environ.get("RPT_VIEWPORT_WIDTH", "1920"))
         vp_h = int(os.environ.get("RPT_VIEWPORT_HEIGHT", "1080"))
-        launch_kwargs = {"headless": headless, "slow_mo": slow_ms if not headless else 0, "args": [f"--window-size={vp_w},{vp_h}"]}
+        launch_kwargs = {
+            "headless": headless,
+            "slow_mo": slow_ms if not headless else 0,
+            "args": [
+                f"--window-size={vp_w},{vp_h}",
+                "--disable-backgrounding-occluded-windows",
+                "--disable-renderer-backgrounding",
+                "--disable-background-timer-throttling",
+                "--disable-features=CalculateNativeWinOcclusion",
+            ],
+        }
         try:
             browser = p.chromium.launch(channel="msedge", **launch_kwargs)
         except Exception:
@@ -362,11 +372,15 @@ def run_case(case_path: Path, slow_ms: int, headless: bool, keep_open: float):
 
         video_dir = out_dir / "video"
         video_dir.mkdir(parents=True, exist_ok=True)
+        rec_w = 1280 if vp_w > 1280 else vp_w
+        rec_h = int(vp_h * rec_w / vp_w) if vp_w > 1280 else vp_h
+        rec_w -= rec_w % 2
+        rec_h -= rec_h % 2
         context = browser.new_context(
             viewport={"width": vp_w, "height": vp_h},
             ignore_https_errors=True,
             record_video_dir=str(video_dir),
-            record_video_size={"width": vp_w, "height": vp_h},
+            record_video_size={"width": rec_w, "height": rec_h},
         )
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page()
@@ -692,6 +706,10 @@ def run_case(case_path: Path, slow_ms: int, headless: bool, keep_open: float):
         finally:
             trace_path = out_dir / "trace.zip"
             context.tracing.stop(path=str(trace_path))
+            try:
+                context.close()
+            except Exception:
+                pass
             browser.close()
 
     has_fail = any(r["status"] == "FAIL" for r in results)
