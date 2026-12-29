@@ -604,18 +604,42 @@ def _transcode_webm_to_mp4(video_dir: Path):
         return
     for wm in webms:
         mp4 = wm.with_suffix(".mp4")
+        tmp_mp4 = wm.with_name(wm.stem + ".tmp.mp4")
+        trim_ss = 0.0
         try:
-            subprocess.run(
-                [ffmpeg_exe, "-y", "-i", str(wm), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=180,
-                check=True,
-            )
-            if mp4.exists() and mp4.stat().st_size > 1000:
-                wm.unlink(missing_ok=True)
+            import av
+            c = av.open(str(wm))
+            st = c.streams.video[0]
+            tb = float(st.time_base)
+            for i, fr in enumerate(c.decode(st)):
+                if i % 3 != 0:
+                    continue
+                t = float(fr.pts) * tb if fr.pts is not None else (i / 25.0)
+                if fr.to_ndarray(format="rgb24").std() > 12.0:
+                    trim_ss = max(0.0, t - 0.3)
+                    break
+                if t > 180.0:
+                    break
+            c.close()
         except Exception:
             pass
+        try:
+            cmd = [ffmpeg_exe, "-y", "-err_detect", "ignore_err", "-i", str(wm)]
+            if trim_ss >= 0.8:
+                cmd.extend(["-ss", f"{trim_ss:.2f}"])
+            cmd.extend([
+                "-vf", "scale='min(1280,iw)':-2", "-r", "8",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_mp4),
+            ])
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300, check=True)
+            if tmp_mp4.exists() and tmp_mp4.stat().st_size > 4096:
+                tmp_mp4.replace(mp4)
+                wm.unlink(missing_ok=True)
+            else:
+                tmp_mp4.unlink(missing_ok=True)
+        except Exception:
+            tmp_mp4.unlink(missing_ok=True)
 
 
 def _save_bug_ticket(run_id: str, title: str, url: str, expected: str, actual: str, shot_path: str, level: str = "P1"):
