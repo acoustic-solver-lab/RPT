@@ -152,7 +152,7 @@ def resolve_locator(page, loc_spec):
         loc = loc.filter(has_text=loc_spec["has_text"])
     if "nth" in loc_spec:
         loc = loc.nth(int(loc_spec["nth"]))
-    elif loc_spec.get("first", False):
+    elif loc_spec.get("first", True) and not loc_spec.get("strict", False):
         loc = loc.first
     return loc
 
