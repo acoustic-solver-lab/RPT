@@ -256,9 +256,9 @@ class SoloSession:
             "--disable-features=CalculateNativeWinOcclusion",
         ]
         try:
-            self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=350, args=launch_args)
+            self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=120, args=launch_args)
         except Exception:
-            self.browser = self.pw.chromium.launch(headless=False, slow_mo=350, args=launch_args)
+            self.browser = self.pw.chromium.launch(headless=False, slow_mo=120, args=launch_args)
         video_dir = self.run_dir / "video"
         video_dir.mkdir(parents=True, exist_ok=True)
         rec_w = 1280 if vp_w > 1280 else vp_w
@@ -318,6 +318,40 @@ class SoloSession:
             "steps": self.recorded_steps,
         }
         self.case_file.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _collect_interactive_hints(self, limit: int = 28) -> list[dict]:
+        """Return compact visible native buttons/links/inputs so Agents never stall guessing blind CSS selectors."""
+        try:
+            return self.page.evaluate(
+                """(lim) => {
+                    const els = document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="tab"],[role="menuitem"]');
+                    const out = [];
+                    const seen = new Set();
+                    for (const el of els) {
+                        if (out.length >= lim) break;
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > window.innerHeight) continue;
+                        const st = getComputedStyle(el);
+                        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                        const tag = el.tagName.toLowerCase();
+                        const txt = (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 36);
+                        const ph = (el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').trim().slice(0, 36);
+                        const label = txt || ph;
+                        if (!label) continue;
+                        const key = tag + '|' + label;
+                        if (seen.has(key)) continue;
+                        seen.add(key);
+                        const item = { tag, text: label };
+                        if (ph && ph !== label) item.placeholder = ph;
+                        if (el.id) item.id = el.id;
+                        out.push(item);
+                    }
+                    return out;
+                }""",
+                limit,
+            ) or []
+        except Exception:
+            return []
 
     def execute(self, cmd: dict) -> dict:
         action = cmd["action"]
@@ -546,15 +580,52 @@ class SoloSession:
                 shot = self.run_dir / f"inspect_{self.step_no:02d}.png"
                 self.page.screenshot(path=str(shot))
                 visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 2200) : ''")
+                hints = self._collect_interactive_hints()
                 self._save_case()
                 return {
                     "ok": True,
                     "url": self.page.url,
                     "screenshot": str(shot),
                     "visible_text": visible_text,
+                    "interactive_hints": hints,
                     "new_http_errors": self.http_errors[err_before_http:],
                     "new_console_errors": self.console_errors[err_before_con:],
                 }
+
+            elif action == "batch":
+                sub_steps = cmd.get("steps") or []
+                if not isinstance(sub_steps, list) or not sub_steps:
+                    return {"ok": False, "error": "batch requires non-empty steps list"}
+                if len(sub_steps) > 8:
+                    return {"ok": False, "error": "batch supports at most 8 atomic form/click steps per visual check"}
+                done_cnt = 0
+                for sub in sub_steps:
+                    sa = str(sub.get("action") or "").lower()
+                    stitle = str(sub.get("title") or sa)
+                    sthought = str(sub.get("thought") or "")
+                    if sa == "fill":
+                        loc = resolve_locator(self.page, sub["locator"])
+                        loc.fill(str(sub.get("value", "")), timeout=int(sub.get("timeout_ms", 8000)))
+                        self.recorded_steps.append({"action": "fill", "title": stitle, "locator": sub["locator"], "value": str(sub.get("value", "")), "expect": sthought})
+                    elif sa == "click":
+                        loc = resolve_locator(self.page, sub["locator"])
+                        loc.click(timeout=int(sub.get("timeout_ms", 8000)))
+                        self.page.wait_for_timeout(int(sub.get("wait_ms", 350)))
+                        self.recorded_steps.append({"action": "click", "title": stitle, "locator": sub["locator"], "expect": sthought})
+                    elif sa == "press":
+                        key = sub.get("key", "Enter")
+                        if sub.get("locator"):
+                            resolve_locator(self.page, sub["locator"]).press(key, timeout=8000)
+                        else:
+                            self.page.keyboard.press(key)
+                        self.page.wait_for_timeout(300)
+                        self.recorded_steps.append({"action": "press", "title": stitle, "key": key, "expect": sthought})
+                    elif sa == "wait_ms":
+                        self.page.wait_for_timeout(int(sub.get("ms", 600)))
+                        self.recorded_steps.append({"action": "wait_ms", "title": stitle, "ms": int(sub.get("ms", 600)), "expect": sthought})
+                    else:
+                        return {"ok": False, "error": f"Unsupported batch sub-action: {sa}", "completed": done_cnt}
+                    done_cnt += 1
 
             elif action == "wait_ms":
                 self.page.wait_for_timeout(int(cmd.get("ms", 1500)))
@@ -600,6 +671,7 @@ class SoloSession:
             shot = self.run_dir / (f"step_{self.step_no:02d}.png" if cmd.get("save_shot") else "latest.png")
             self.page.screenshot(path=str(shot))
             visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
+            hints = self._collect_interactive_hints()
             new_h = self.http_errors[err_before_http:]
             new_c = self.console_errors[err_before_con:]
             if new_h or new_c:
@@ -614,6 +686,7 @@ class SoloSession:
                 "url": self.page.url,
                 "screenshot": str(shot),
                 "visible_text": visible_text,
+                "interactive_hints": hints,
                 "new_http_errors": new_h,
                 "new_console_errors": new_c,
             }
