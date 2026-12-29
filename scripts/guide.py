@@ -685,17 +685,30 @@ def run_guide(case_path: Path, headless_test: bool = False):
     print(f"=== RPT 人工测试向导启动: {case_name} ({len(steps)} 步) | run={run_id} ===", flush=True)
 
     with sync_playwright() as p:
-        launch_kw = {"headless": headless_test, "args": [f"--window-size={vp_w},{vp_h}"]}
+        launch_kw = {
+            "headless": headless_test,
+            "args": [
+                f"--window-size={vp_w},{vp_h}",
+                "--disable-backgrounding-occluded-windows",
+                "--disable-renderer-backgrounding",
+                "--disable-background-timer-throttling",
+                "--disable-features=CalculateNativeWinOcclusion",
+            ],
+        }
         try:
             browser = p.chromium.launch(channel="msedge", **launch_kw)
         except Exception:
             browser = p.chromium.launch(**launch_kw)
 
+        rec_w = 1280 if vp_w > 1280 else vp_w
+        rec_h = int(vp_h * rec_w / vp_w) if vp_w > 1280 else vp_h
+        rec_w -= rec_w % 2
+        rec_h -= rec_h % 2
         context = browser.new_context(
             viewport={"width": vp_w, "height": vp_h},
             ignore_https_errors=True,
             record_video_dir=str(video_dir),
-            record_video_size={"width": vp_w, "height": vp_h},
+            record_video_size={"width": rec_w, "height": rec_h},
         )
         context.add_init_script(COACH_INIT_JS)
         page = context.new_page()
