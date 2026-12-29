@@ -3429,7 +3429,15 @@ function closeImgModal() {
   document.getElementById('imgModal').classList.remove('open');
   document.getElementById('imgModalEl').removeAttribute('src');
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeImgModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeImgModal();
+    ['bugExportModal', 'storageModal', 'exportModal', 'importModal'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && el.style.display && el.style.display !== 'none') el.style.display = 'none';
+    });
+  }
+});
 
 const DEFAULT_UNITY_PRESETS = [];
 
