@@ -5396,6 +5396,28 @@ setInterval(_syncMobileBadges, 1000);
 """
 
 
+def _detect_first_nonwhite_sec(video_path: Path, max_scan_sec: float = 180.0) -> float:
+    """Scan video frames via PyAV and return the timestamp (seconds) where real non-blank UI first appears."""
+    try:
+        import av
+        c = av.open(str(video_path))
+        st = c.streams.video[0]
+        tb = float(st.time_base)
+        for i, fr in enumerate(c.decode(st)):
+            if i % 3 != 0:
+                continue
+            t = float(fr.pts) * tb if fr.pts is not None else (i / 25.0)
+            if fr.to_ndarray(format="rgb24").std() > 12.0:
+                c.close()
+                return max(0.0, t - 0.3)
+            if t > max_scan_sec:
+                break
+        c.close()
+    except Exception:
+        pass
+    return 0.0
+
+
 def _ensure_video_format(run_id: str, fmt: str = "mp4") -> Path | None:
     fmt = (fmt or "mp4").lower().strip(".")
     if fmt not in ("mp4", "webm", "mov", "gif"):
@@ -5417,12 +5439,16 @@ def _ensure_video_format(run_id: str, fmt: str = "mp4") -> Path | None:
     out_path = vid_dir / f"{src.stem}.{fmt}"
     tmp_path = vid_dir / f"{src.stem}.tmp.{fmt}"
     if fmt in ("mp4", "mov"):
-        cmd = [
-            ffmpeg_exe, "-y", "-i", str(src),
-            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+        trim_ss = _detect_first_nonwhite_sec(src)
+        cmd = [ffmpeg_exe, "-y", "-err_detect", "ignore_err", "-i", str(src)]
+        if trim_ss >= 0.8:
+            cmd.extend(["-ss", f"{trim_ss:.2f}"])
+        cmd.extend([
+            "-vf", "scale='min(1280,iw)':-2", "-r", "8",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
             "-pix_fmt", "yuv420p", "-movflags", "+faststart",
             "-an", str(tmp_path),
-        ]
+        ])
     elif fmt == "gif":
         cmd = [
             ffmpeg_exe, "-y", "-i", str(src),
@@ -5700,12 +5726,15 @@ def _start_video_compress_worker(initial_freed_b: int = 0, mp4_threshold_mb: flo
                 old_sz = src.stat().st_size
                 out = src.with_suffix(".mp4")
                 tmp_out = src.parent / (src.stem + ".compact.tmp.mp4")
-                cmd = [
-                    ff, "-y", "-err_detect", "ignore_err", "-i", str(src),
+                trim_ss = _detect_first_nonwhite_sec(src)
+                cmd = [ff, "-y", "-err_detect", "ignore_err", "-i", str(src)]
+                if trim_ss >= 0.8:
+                    cmd.extend(["-ss", f"{trim_ss:.2f}"])
+                cmd.extend([
                     "-vf", "scale='min(1280,iw)':-2", "-r", "8",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
                     "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp_out),
-                ]
+                ])
                 r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
                 if r.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 4096:
                     new_sz = tmp_out.stat().st_size
