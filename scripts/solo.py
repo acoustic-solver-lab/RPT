@@ -256,9 +256,9 @@ class SoloSession:
             "--disable-features=CalculateNativeWinOcclusion",
         ]
         try:
-            self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=120, args=launch_args)
+            self.browser = self.pw.chromium.launch(channel="msedge", headless=False, slow_mo=0, args=launch_args)
         except Exception:
-            self.browser = self.pw.chromium.launch(headless=False, slow_mo=120, args=launch_args)
+            self.browser = self.pw.chromium.launch(headless=False, slow_mo=0, args=launch_args)
         video_dir = self.run_dir / "video"
         video_dir.mkdir(parents=True, exist_ok=True)
         rec_w = 1280 if vp_w > 1280 else vp_w
@@ -318,6 +318,63 @@ class SoloSession:
             "steps": self.recorded_steps,
         }
         self.case_file.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _capture_compact_shot(self, out_path: Path, max_w: int = 1280, quality: int = 72) -> Path:
+        """Capture fast compact JPEG (max 1280px wide, ~60-100KB) for routine LLM vision steps (5-10x smaller than 1080P PNG)."""
+        raw_jpg = self.page.screenshot(type="jpeg", quality=quality)
+        try:
+            import io
+            from PIL import Image as PILImage
+            im = PILImage.open(io.BytesIO(raw_jpg))
+            if im.width > max_w:
+                nh = int(im.height * max_w / im.width)
+                im = im.resize((max_w, nh), PILImage.Resampling.BILINEAR)
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=quality, optimize=True)
+                raw_jpg = buf.getvalue()
+        except Exception:
+            pass
+        out_path.write_bytes(raw_jpg)
+        return out_path
+
+    def _collect_dom_alerts(self) -> dict:
+        """Zero-LLM 25ms DOM health scan: broken images, horizontal overflow, and visible error toasts/banners."""
+        try:
+            res = self.page.evaluate(
+                """() => {
+                    const out = {};
+                    const broken = [];
+                    for (const img of document.querySelectorAll('img')) {
+                        const r = img.getBoundingClientRect();
+                        if (r.width >= 16 && r.height >= 16 && img.complete && img.naturalWidth === 0) {
+                            broken.push((img.getAttribute('src') || img.alt || 'img').slice(0, 80));
+                        }
+                    }
+                    if (broken.length) out.broken_images = { count: broken.length, samples: broken.slice(0, 3) };
+                    const ov = Math.round((document.documentElement.scrollWidth || 0) - (window.innerWidth || 0));
+                    if (ov > 12) out.horizontal_overflow_px = ov;
+                    const errRe = /(失败|报错|异常|错误|无权限|权限不足|不存在|超时|500|502|503|404|exception|failed|error)/i;
+                    const errs = [];
+                    const seen = new Set();
+                    for (const el of document.querySelectorAll('[role="alert"],.ant-message,.ant-notification,.el-message,.el-notification,.toast,.alert-danger,.error,.ant-form-item-explain-error')) {
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 10 || r.height < 10) continue;
+                        const st = getComputedStyle(el);
+                        if (st.display === 'none' || st.visibility === 'hidden') continue;
+                        const t = (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 100);
+                        if (t && errRe.test(t) && !seen.has(t)) {
+                            seen.add(t);
+                            errs.push(t);
+                            if (errs.length >= 3) break;
+                        }
+                    }
+                    if (errs.length) out.error_banners = errs;
+                    return out;
+                }"""
+            )
+            return res if isinstance(res, dict) else {}
+        except Exception:
+            return {}
 
     def _collect_interactive_hints(self, limit: int = 28) -> list[dict]:
         """Return compact visible native buttons/links/inputs so Agents never stall guessing blind CSS selectors."""
@@ -521,23 +578,21 @@ class SoloSession:
             elif action == "click":
                 loc = resolve_locator(self.page, cmd["locator"])
                 loc.wait_for(state="visible", timeout=int(cmd.get("timeout_ms", 12000)))
-                self._highlight(loc, 450)
+                self._highlight(loc, 100)
                 loc.click(timeout=12000)
                 self._clear_hl()
-                self.page.wait_for_timeout(600)
+                self.page.wait_for_timeout(int(cmd.get("wait_ms", 180)))
                 self.recorded_steps.append({"action": "click", "title": title, "locator": cmd["locator"], "expect": thought})
 
             elif action == "fill":
                 loc = resolve_locator(self.page, cmd["locator"])
                 loc.wait_for(state="visible", timeout=int(cmd.get("timeout_ms", 12000)))
-                self._highlight(loc, 350)
                 loc.click(timeout=10000)
                 loc.fill(str(cmd["value"]), timeout=10000)
                 loc.dispatch_event("input")
                 loc.dispatch_event("change")
                 loc.blur()
-                self._clear_hl()
-                self.page.wait_for_timeout(500)
+                self.page.wait_for_timeout(int(cmd.get("wait_ms", 100)))
                 raw_val = str(cmd["value"])
                 loc_str = json.dumps(cmd.get("locator", {}), ensure_ascii=False).lower()
                 is_secret = (
@@ -581,8 +636,9 @@ class SoloSession:
                 self.page.screenshot(path=str(shot))
                 visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 2200) : ''")
                 hints = self._collect_interactive_hints()
+                dom_alerts = self._collect_dom_alerts()
                 self._save_case()
-                return {
+                out_res = {
                     "ok": True,
                     "url": self.page.url,
                     "screenshot": str(shot),
@@ -591,6 +647,9 @@ class SoloSession:
                     "new_http_errors": self.http_errors[err_before_http:],
                     "new_console_errors": self.console_errors[err_before_con:],
                 }
+                if dom_alerts:
+                    out_res["dom_alerts"] = dom_alerts
+                return out_res
 
             elif action == "batch":
                 sub_steps = cmd.get("steps") or []
@@ -610,7 +669,7 @@ class SoloSession:
                     elif sa == "click":
                         loc = resolve_locator(self.page, sub["locator"])
                         loc.click(timeout=int(sub.get("timeout_ms", 8000)))
-                        self.page.wait_for_timeout(int(sub.get("wait_ms", 350)))
+                        self.page.wait_for_timeout(int(sub.get("wait_ms", 150)))
                         self.recorded_steps.append({"action": "click", "title": stitle, "locator": sub["locator"], "expect": sthought})
                     elif sa == "press":
                         key = sub.get("key", "Enter")
@@ -618,11 +677,11 @@ class SoloSession:
                             resolve_locator(self.page, sub["locator"]).press(key, timeout=8000)
                         else:
                             self.page.keyboard.press(key)
-                        self.page.wait_for_timeout(300)
+                        self.page.wait_for_timeout(120)
                         self.recorded_steps.append({"action": "press", "title": stitle, "key": key, "expect": sthought})
                     elif sa == "wait_ms":
-                        self.page.wait_for_timeout(int(sub.get("ms", 600)))
-                        self.recorded_steps.append({"action": "wait_ms", "title": stitle, "ms": int(sub.get("ms", 600)), "expect": sthought})
+                        self.page.wait_for_timeout(int(sub.get("ms", 300)))
+                        self.recorded_steps.append({"action": "wait_ms", "title": stitle, "ms": int(sub.get("ms", 300)), "expect": sthought})
                     else:
                         return {"ok": False, "error": f"Unsupported batch sub-action: {sa}", "completed": done_cnt}
                     done_cnt += 1
@@ -667,11 +726,15 @@ class SoloSession:
                 return {"ok": False, "error": f"Unknown action: {action}"}
 
             self._save_case()
-            # Overwrite single latest.png on routine steps to prevent hundreds of redundant PNGs
-            shot = self.run_dir / (f"step_{self.step_no:02d}.png" if cmd.get("save_shot") else "latest.png")
-            self.page.screenshot(path=str(shot))
+            # Routine steps save compact 1280px JPEG (latest.jpg, 5-10x smaller for fast LLM vision); explicit save_shot keeps full PNG
+            if cmd.get("save_shot"):
+                shot = self.run_dir / f"step_{self.step_no:02d}.png"
+                self.page.screenshot(path=str(shot))
+            else:
+                shot = self._capture_compact_shot(self.run_dir / "latest.jpg")
             visible_text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 1800) : ''")
             hints = self._collect_interactive_hints()
+            dom_alerts = self._collect_dom_alerts()
             new_h = self.http_errors[err_before_http:]
             new_c = self.console_errors[err_before_con:]
             if new_h or new_c:
@@ -690,6 +753,8 @@ class SoloSession:
                 "new_http_errors": new_h,
                 "new_console_errors": new_c,
             }
+            if dom_alerts:
+                ret["dom_alerts"] = dom_alerts
             if anti_script_warn:
                 ret["anti_script_warning"] = anti_script_warn
             return ret
